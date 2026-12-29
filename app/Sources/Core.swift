@@ -105,6 +105,37 @@ struct Watch: Codable, Sendable {
     var subscribers: String?
     var next: Feed
     var comments: String?
+    var chapters: [Chapter] = []
+}
+
+struct Chapter: Codable, Hashable, Sendable {
+    var start: Double
+    var title: String
+}
+
+/// A part of a video to jump over.
+struct Part: Codable, Hashable, Sendable {
+    var start: Double
+    var end: Double
+    var category: String
+}
+
+struct Votes: Codable, Sendable {
+    var likes: String
+    var dislikes: String
+}
+
+struct Caption: Codable, Hashable, Sendable {
+    var url: String
+    var language: String
+    var name: String
+    var automatic: Bool
+}
+
+struct Line: Codable, Sendable {
+    var start: Double
+    var end: Double
+    var words: String
 }
 
 struct Stream: Codable, Hashable, Sendable {
@@ -129,6 +160,7 @@ struct Player: Codable, Sendable {
     var video: [Stream]
     var audio: Stream?
     var simple: String?
+    var captions: [Caption] = []
 }
 
 struct SignInApp: Codable, Sendable {

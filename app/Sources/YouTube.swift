@@ -282,6 +282,32 @@ actor YouTube {
         return visitor
     }
 
+    // MARK: Around a video
+
+    private func get(_ address: String) async throws -> Data {
+        guard let url = URL(string: address) else { throw Problem.unreadable }
+        return try await load(URLRequest(url: url))
+    }
+
+    /// The parts to jump over. SponsorBlock says "not found" when there are none.
+    func sponsors(_ video: String, _ kinds: [String]) async -> [Part] {
+        struct Wish: Encodable { var video: String; var categories: [String] }
+        guard !kinds.isEmpty, let wish = try? JSONEncoder().encode(Wish(video: video, categories: kinds)),
+              let address = Core.text(rt_sponsor_address, wish), let reply = try? await get(address)
+        else { return [] }
+        return Core.value(rt_sponsors, Core.joined(["video": video], reply)) ?? []
+    }
+
+    func votes(_ video: String) async -> Votes? {
+        guard let reply = try? await get("https://returnyoutubedislikeapi.com/votes?videoId=\(video)") else { return nil }
+        return Core.value(rt_votes, reply)
+    }
+
+    func lines(_ caption: Caption) async -> [Line] {
+        guard let reply = try? await get(caption.url + "&fmt=json3") else { return [] }
+        return Core.value(rt_captions, reply) ?? []
+    }
+
     // MARK: With an account
 
     func like(_ video: String, _ like: String, key: String) async throws {

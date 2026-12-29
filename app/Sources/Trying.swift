@@ -11,6 +11,7 @@ enum Trying {
         let wish = UserDefaults.standard
         if let tab = wish.string(forKey: "tab").flatMap(Router.Tab.init) { Router.shared.tab = tab }
         switch wish.string(forKey: "page") {
+        case "watching": Router.shared.show(.watching)
         case "look": Router.shared.show(.look)
         case "privacy": Router.shared.show(.privacy)
         case "about": Router.shared.show(.about)

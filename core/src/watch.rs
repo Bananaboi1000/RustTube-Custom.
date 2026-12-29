@@ -3,6 +3,7 @@
 use crate::{
     feed::{Channel, Feed, continuation, feed, is_id, picture},
     json::Json,
+    words::{Chapter, chapters},
 };
 use serde::Serialize;
 
@@ -18,6 +19,7 @@ pub struct Watch {
     pub next: Feed,
     /// Ask with this for the comments. Not there if they are switched off.
     pub comments: Option<String>,
+    pub chapters: Vec<Chapter>,
 }
 
 pub fn watch(reply: &Json) -> Watch {
@@ -69,5 +71,6 @@ pub fn watch(reply: &Json) -> Watch {
             .filter_map(|p| p.get("itemSectionRenderer"))
             .find(|s| s.text_at("sectionIdentifier") == Some("comment-item-section"))
             .and_then(continuation),
+        chapters: chapters(reply),
     }
 }

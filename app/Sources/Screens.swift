@@ -29,6 +29,7 @@ final class Router {
         case playlist(Item)
         case history
         case channels
+        case watching
         case look
         case privacy
         case about

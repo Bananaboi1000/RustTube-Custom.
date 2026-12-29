@@ -21,6 +21,7 @@ struct YouScreen: View {
                     SignInCard()
                 }
                 Rows(title: "Settings") {
+                    row("Watching", "play.rectangle", .watching)
                     row("Look", "paintpalette", .look)
                     row("Privacy", "hand.raised", .privacy)
                     row("About RustTube", "info.circle", .about)
@@ -133,7 +134,7 @@ private struct SignInSheet: View {
 // MARK: Settings
 
 /// A settings page with its title.
-private struct Page<Content: View>: View {
+struct Page<Content: View>: View {
     var title: String
     @ViewBuilder var content: Content
     @Environment(\.palette) private var palette
@@ -152,7 +153,7 @@ private struct Page<Content: View>: View {
     }
 }
 
-private struct Explained: View {
+struct Explained: View {
     var name: String
     var words: String
     @Environment(\.palette) private var palette

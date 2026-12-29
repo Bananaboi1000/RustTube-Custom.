@@ -12,8 +12,10 @@ pub mod hls;
 pub mod json;
 pub mod player;
 pub mod request;
+pub mod sponsor;
 pub mod theme;
 pub mod watch;
+pub mod words;
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::panic::{UnwindSafe, catch_unwind};
@@ -153,6 +155,29 @@ functions! {
         let r: Report = from(input)?;
         request::report(&r.address, &r.play, r.seconds, r.started).map(String::into_bytes)
     }
+
+    /// A video and the wanted [`sponsor::Category`]s in, the address to ask out, as text.
+    rt_sponsor_address(input) {
+        #[derive(Deserialize)]
+        struct Wish { video: String, categories: Vec<sponsor::Category> }
+        let wish: Wish = from(input)?;
+        sponsor::address(&wish.video, &wish.categories).map(String::into_bytes)
+    }
+
+    /// `{"video":"…"}`, a line break and SponsorBlock's reply in, a list of
+    /// [`sponsor::Part`] out.
+    rt_sponsors(input) {
+        #[derive(Deserialize)]
+        struct Which { video: String }
+        let (which, reply) = two::<Which>(input)?;
+        to(&sponsor::parts(&json::read(reply)?, &which.video))
+    }
+
+    /// The reply of Return YouTube Dislike in, [`sponsor::Votes`] out.
+    rt_votes(input) { to(&sponsor::votes(&json::read(input)?)?) }
+
+    /// Captions in YouTube's `json3` form in, a list of [`words::Line`] out.
+    rt_captions(input) { to(&words::captions(&json::read(input)?)) }
 
     /// The reply about a video's page in, [`watch::Watch`] out.
     rt_watch(input) { to(&watch::watch(&json::read(input)?)) }
