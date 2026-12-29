@@ -77,7 +77,9 @@ struct WatchScreen: View {
                 openness = model.isOpen ? 1 : 0
             }
         }
+        .onChange(of: model.isOpen, initial: true) { Turning.askAgain() }
         .onChange(of: model.isOpen) { _, open in withAnimation(Motion.spatial) { openness = open ? 1 : 0 } }
+        .onDisappear { Turning.askAgain() }
         .statusBarHidden(isWide && openness == 1)
         .persistentSystemOverlays(isWide && openness == 1 ? .hidden : .automatic)
     }
@@ -127,9 +129,16 @@ private enum Edges {
 /// Turns the screen without anyone turning the phone.
 @MainActor
 enum Turning {
+    private static var scene: UIWindowScene? { UIApplication.shared.connectedScenes.first as? UIWindowScene }
+
+    /// iOS remembers which ways are allowed. With a video open there are more.
+    static func askAgain() {
+        scene?.keyWindow?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+    }
+
     static func to(_ way: UIInterfaceOrientationMask) {
-        guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene else { return }
-        scene.requestGeometryUpdate(.iOS(interfaceOrientations: way))
+        askAgain()
+        scene?.requestGeometryUpdate(.iOS(interfaceOrientations: way))
     }
 }
 
