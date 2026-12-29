@@ -127,8 +127,7 @@ struct WatchScreen: View {
             }
             .onEnded { touch in
                 if isWide {
-                    let isFree = !Edges.has(touch.startLocation.x, of: size.width)
-                    if isFree, touch.translation.height > 60 { Turning.to(.portrait) }
+                    if touch.translation.height > 60 { Turning.to(.portrait) }
                     return
                 }
                 // Where the finger was going counts more than where it stopped.
@@ -136,12 +135,6 @@ struct WatchScreen: View {
                 set(model.isOpen ? end < size.height * 0.25 : end < -40)
             }
     }
-}
-
-/// In full screen, the very edges are for brightness and volume. Everything else is
-/// for leaving, so that one swipe never does both.
-private enum Edges {
-    static func has(_ x: CGFloat, of width: CGFloat) -> Bool { x < width * 0.12 || x > width * 0.88 }
 }
 
 /// Turns the screen without anyone turning the phone.
@@ -339,6 +332,13 @@ private struct Controls: View {
                 side(isForward: false)
                 side(isForward: true)
             }
+            if isWide {
+                HStack(spacing: 0) {
+                    edge(isVolume: false)
+                    Spacer(minLength: 0)
+                    edge(isVolume: true)
+                }
+            }
             // Only made invisible: an open menu would close together with its button.
             shown
                 .opacity(isVisible ? 1 : 0)
@@ -399,7 +399,17 @@ private struct Controls: View {
                         if case .second(true, _) = touch { isHolding = true }
                     }
             )
-            .simultaneousGesture(isWide ? slide(isForward) : nil)
+            .accessibilityHidden(true)
+    }
+
+    /// A thin strip at the side of full screen. The gesture belongs to it alone: on a whole
+    /// half it would take every pull at the video, also where it does nothing.
+    private func edge(isVolume: Bool) -> some View {
+        Color.clear
+            .frame(width: width * 0.12)
+            .contentShape(Rectangle())
+            .onTapGesture { tap(isVolume) }
+            .gesture(slide(isVolume))
             .accessibilityHidden(true)
     }
 
@@ -407,7 +417,6 @@ private struct Controls: View {
     private func slide(_ isVolume: Bool) -> some Gesture {
         DragGesture(minimumDistance: 16, coordinateSpace: .global)
             .onChanged { touch in
-                guard Edges.has(touch.startLocation.x, of: width) else { return }
                 guard abs(touch.translation.height) > abs(touch.translation.width), !model.isHeld else { return }
                 if level == nil { levelBefore = isVolume ? Volume.now : UIScreen.main.brightness }
                 let value = min(max(levelBefore - touch.translation.height / 220, 0), 1)
