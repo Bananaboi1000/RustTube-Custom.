@@ -13,14 +13,31 @@ struct FeedPage<Top: View>: View {
     @State private var watching = Watching.shared
     @Environment(\.palette) private var palette
 
-    /// Without Shorts, if someone doesn't want them.
+    /// How many cards are next to each other.
+    private static var columns: Int { 4 }
+
+    /// Without Shorts, if someone doesn't want them. YouTube puts rows of Shorts and more
+    /// between two or three videos: those wait for the others, so that no row has a hole.
     private var blocks: [Block] {
-        guard watching.hidesShorts else { return list.feed.blocks }
-        return list.feed.blocks.compactMap { block in
-            var block = block
-            block.items.removeAll { $0.kind == .short }
-            return block.items.isEmpty ? nil : block
+        var all: [Block] = []
+        var waiting: [Item] = []
+        func lay(_ count: Int) {
+            guard count > 0 else { return }
+            all.append(Block(title: nil, layout: .list, items: Array(waiting.prefix(count))))
+            waiting.removeFirst(count)
         }
+        for var block in list.feed.blocks {
+            if watching.hidesShorts { block.items.removeAll { $0.kind == .short } }
+            if block.items.isEmpty { continue }
+            if block.layout == .list, block.title == nil {
+                waiting += block.items
+            } else {
+                lay(waiting.count - waiting.count % Self.columns)
+                all.append(block)
+            }
+        }
+        lay(waiting.count)
+        return all
     }
 
     var body: some View {
@@ -50,7 +67,7 @@ struct FeedPage<Top: View>: View {
     }
 
     private func grid(_ items: [Item], _ last: Set<String>) -> some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.fixed(Size.card), spacing: Size.gap, alignment: .top), count: 4), alignment: .leading, spacing: 56) {
+        LazyVGrid(columns: Array(repeating: GridItem(.fixed(Size.card), spacing: Size.gap, alignment: .top), count: Self.columns), alignment: .leading, spacing: 56) {
             ForEach(items) { item in
                 Card(item: item, rest: isInOrder ? Array(items.drop { $0.id != item.id }.dropFirst()) : [])
                     // The next part is asked for before anyone gets to the end.

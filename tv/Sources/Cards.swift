@@ -181,23 +181,32 @@ private struct Share: View {
 /// A button with words in it.
 struct Pill: ButtonStyle {
     var isOn = false
+    /// Stands out also on a colored ground.
+    var isStrong = false
 
-    func makeBody(configuration: Configuration) -> some View { Shape(configuration: configuration, isOn: isOn) }
+    func makeBody(configuration: Configuration) -> some View { Shape(configuration: configuration, isOn: isOn, isStrong: isStrong) }
 
     private struct Shape: View {
         var configuration: ButtonStyleConfiguration
         var isOn: Bool
+        var isStrong: Bool
         @Environment(\.isFocused) private var isFocused
         @Environment(\.palette) private var palette
+
+        private var tones: (words: Tone, ground: Tone) {
+            if isStrong { return isFocused ? (.surface, .onSurface) : (.onPrimary, .primary) }
+            if isFocused { return (.onPrimary, .primary) }
+            return isOn ? (.onSecondaryContainer, .secondaryContainer) : (.onSurfaceVariant, .surfaceHigh)
+        }
 
         var body: some View {
             configuration.label
                 .font(.google(27, .semibold))
                 .lineLimit(1)
-                .foregroundStyle(palette[isFocused ? .onPrimary : isOn ? .onSecondaryContainer : .onSurfaceVariant])
+                .foregroundStyle(palette[tones.words])
                 .padding(.horizontal, 34)
                 .frame(minHeight: 66)
-                .background(palette[isFocused ? .primary : isOn ? .secondaryContainer : .surfaceHigh], in: Capsule())
+                .background(palette[tones.ground], in: Capsule())
                 .scaleEffect(Motion.isOff ? 1 : configuration.isPressed ? 0.96 : isFocused ? 1.08 : 1)
                 .animation(Motion.spatialFast, value: isFocused)
                 .animation(Motion.spatialFast, value: configuration.isPressed)

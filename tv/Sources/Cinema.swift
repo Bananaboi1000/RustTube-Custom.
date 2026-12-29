@@ -606,17 +606,49 @@ final class Cinema: NSObject, AVPlayerViewControllerDelegate {
     }
 
     #if DEBUG
-    /// Apple's own test video, because YouTube refuses videos to data centers.
+    /// Apple's own test video in the place of one from YouTube, which refuses videos to
+    /// data centers. It takes the same way as a real one, with captions and chapters.
     func openDemo() {
         leave()
+        let channel = Channel(name: "Demo channel", id: "UCdemo", avatar: nil, verified: true)
+        let more = (1...8).map { number in
+            Item(
+                kind: .video, id: "demo\(number)", title: "Another video, number \(number)", thumbnail: nil, channel: channel,
+                views: "1.4M views", age: "3 years ago", length: "12:34", live: false
+            )
+        }
         item = Item(
-            kind: .video, id: "jNQXAC9IVRw", title: "A video to look at the player with", thumbnail: nil,
-            channel: Channel(name: "Demo channel", id: "UCdemo", avatar: nil, verified: true),
+            kind: .video, id: "jNQXAC9IVRw", title: "A video to look at the player with", thumbnail: nil, channel: channel,
             views: "1.4M views", age: "3 years ago", length: "30:00", live: false
         )
+        page = Watch(
+            title: nil, views: nil, date: nil, likes: nil, description: "What the video is about.", channel: channel, subscribers: nil,
+            next: Feed(blocks: [Block(title: nil, layout: .list, items: more)], more: nil), comments: nil,
+            chapters: [Chapter(start: 0, title: "The start"), Chapter(start: 300, title: "The middle"), Chapter(start: 1200, title: "The end")]
+        )
+        let sizes = [1080, 720, 480].map { height in
+            """
+            {"itag":\(height),"url":"https://example.com/\(height)","mimeType":"video/mp4; codecs=\\"avc1.640028\\"","bitrate":\(height)000,\
+            "width":\(height * 16 / 9),"height":\(height),"contentLength":"1000000",\
+            "initRange":{"start":"0","end":"700"},"indexRange":{"start":"701","end":"900"}}
+            """
+        }
+        let reply = """
+            {"playabilityStatus":{"status":"OK"},"videoDetails":{"title":"Demo","lengthSeconds":"1800"},\
+            "streamingData":{"adaptiveFormats":[\(sizes.joined(separator: ","))],\
+            "hlsManifestUrl":"https://devstreaming-cdn.apple.com/videos/streaming/examples/bipbop_16x9/bipbop_16x9_variant.m3u8"},\
+            "captions":{"playerCaptionsTracklistRenderer":{"captionTracks":[\
+            {"baseUrl":"https://example.com/en","languageCode":"en","name":{"simpleText":"English"}},\
+            {"baseUrl":"https://example.com/fr","languageCode":"fr","name":{"simpleText":"French"}}]}}}
+            """
         (isOpen, isWaiting) = (true, true)
+        standing = Standing(subscribed: true, opinion: "none")
+        guard let demo = Loaded(Data(reply.utf8), voice: nil) else { return fail("The demo can't be read.") }
+        showMore()
+        play(demo)
+        caption = captions.first
+        lines = [Line(start: 0, end: 1800, spoken: 1800, words: "Captions stand here,\nabove the lower edge.")]
         makeMenus()
-        start(AVPlayerItem(url: URL(string: "https://devstreaming-cdn.apple.com/videos/streaming/examples/bipbop_16x9/bipbop_16x9_variant.m3u8")!))
     }
     #endif
 }

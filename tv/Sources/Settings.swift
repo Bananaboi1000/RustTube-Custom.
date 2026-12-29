@@ -40,7 +40,7 @@ struct SettingsPage: View {
                     switcher("Hide Shorts", "Leaves them out of every list.", $watching.hidesShorts)
                 }
                 group("Look") {
-                    choice("Color", "Or the color of the video you watch.", $theme.color, theme.choices.map(\.id)) { id in
+                    choice("Color", "Or the color of the video you watch.", $theme.color, theme.choices.map(\.id).filter { $0 != "custom" }) { id in
                         theme.choices.first { $0.id == id }?.name ?? id
                     }
                     choice("Light or dark", "", $theme.mode, ThemeStore.Mode.allCases) {
@@ -152,7 +152,7 @@ struct SignInCard: View {
                     .foregroundStyle(palette[.onPrimaryContainer].opacity(0.85))
             }
             Spacer()
-            Button("Sign in") { Stage.shared.isSigningIn = true }.buttonStyle(Pill(isOn: true))
+            Button("Sign in") { Stage.shared.isSigningIn = true }.buttonStyle(Pill(isStrong: true))
         }
         .padding(44)
         .background(palette[.primaryContainer], in: RoundedRectangle(cornerRadius: 36, style: .continuous))
@@ -194,7 +194,7 @@ struct SignInPage: View {
             }
             VStack(alignment: .leading, spacing: 26) {
                 Text("Sign in with your phone").font(.google(50, .bold)).foregroundStyle(palette[.onSurface])
-                Text("1. Scan the picture, or open \(code.address)\n2. Type in this code:").font(.google(30)).foregroundStyle(palette[.onSurfaceVariant])
+                Text("1. Scan the picture, or open \(Self.short(code.address))\n2. Type in this code:").font(.google(30)).foregroundStyle(palette[.onSurfaceVariant])
                 Text(code.user).font(.google(84, .bold).monospaced()).foregroundStyle(palette[.primary])
                 Text("This page goes away by itself when it worked. Google asks for your password, RustTube never sees it.")
                     .font(.google(25))
@@ -202,6 +202,11 @@ struct SignInPage: View {
             }
             .frame(maxWidth: 820, alignment: .leading)
         }
+    }
+
+    /// "google.com/device" is easier to type from a television.
+    private static func short(_ address: String) -> String {
+        address.replacingOccurrences(of: "https://", with: "").replacingOccurrences(of: "www.", with: "")
     }
 
     private static func picture(of address: String) -> UIImage? {

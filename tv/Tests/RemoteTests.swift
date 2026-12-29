@@ -106,6 +106,16 @@ final class RemoteTests: XCTestCase {
         picture("search-results", after: 7)
     }
 
+    /// The menu button leads out of the player, however deep someone is.
+    private func leavePlayer() {
+        let home = app.buttons["Music"]
+        for _ in 0..<8 where !home.exists || !home.isHittable {
+            press(.menu)
+            Thread.sleep(forTimeInterval: 0.8)
+        }
+        XCTAssertTrue(home.exists && home.isHittable, "The player doesn't close")
+    }
+
     func testVideo() {
         start("-mode", "dark", "-demo", "YES")
         picture("player", after: 14)
@@ -113,15 +123,28 @@ final class RemoteTests: XCTestCase {
         picture("player-controls")
         press(.up)
         picture("player-menus")
-        press(.select)
-        picture("player-menu-open")
-        press(.menu)
-        press(.down, 2)
+        for number in 1...4 {
+            press(.select)
+            picture("player-menu-\(number)", after: 0.6)
+            press(.menu)
+            press(.right)
+        }
+        leavePlayer()
+        picture("player-closed", after: 1)
+    }
+
+    func testVideoInfo() {
+        start("-mode", "dark", "-demo", "YES")
+        Thread.sleep(forTimeInterval: 12)
+        press(.down)
         picture("player-info")
-        // However deep someone is, the menu button leads out again.
-        for _ in 0..<6 where !app.buttons["Music"].exists { press(.menu) }
-        picture("player-closed", after: 2)
-        XCTAssertTrue(app.buttons["Music"].waitForExistence(timeout: 10), "The player doesn't close")
+        press(.down)
+        picture("player-info-further")
+        press(.right)
+        picture("player-more")
+        press(.down)
+        picture("player-more-card")
+        leavePlayer()
     }
 
     /// A video YouTube refuses here has to end in words and a way out, not in a black screen.
