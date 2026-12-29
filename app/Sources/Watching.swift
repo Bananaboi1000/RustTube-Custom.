@@ -24,6 +24,14 @@ final class Watching {
             Turning.follow(PlayerModel.shared.item != nil && PlayerModel.shared.isOpen)
         }
     }
+    /// "original", "phone" or a language, see `Voice.wish`.
+    var voice: String {
+        didSet {
+            save(voice, "voice")
+            Task { await YouTube.shared.forgetPlayers() }
+        }
+    }
+    static let voices = ["original", "phone", "en", "fr", "es", "de", "pt", "it", "nl", "pl", "ru", "uk", "tr", "ar", "hi", "id", "ja", "ko", "zh"]
     var usualSpeed: Double { didSet { save(usualSpeed, "usualSpeed") } }
     /// The tallest picture on Wi-Fi and on mobile data, 0 for automatic.
     var wifiHeight: Int { didSet { save(wifiHeight, "wifiHeight") } }
@@ -39,6 +47,7 @@ final class Watching {
         autoplays = saved.bool(forKey: "autoplays")
         goesOn = saved.bool(forKey: "goesOn")
         turnsAlong = saved.bool(forKey: "turnsAlong")
+        voice = saved.string(forKey: "voice") ?? "original"
         usualSpeed = saved.double(forKey: "usualSpeed")
         wifiHeight = saved.integer(forKey: "wifiHeight")
         mobileHeight = saved.integer(forKey: "mobileHeight")
@@ -219,6 +228,19 @@ struct WatchingPage: View {
                 toggle("Full screen when you turn the phone", "Also with the iPhone's rotation lock on.", $watching.turnsAlong)
                 toggle("Dislikes", "From Return YouTube Dislike, which gets to know the video.", $watching.showsDislikes)
             }
+            Rows(title: "Language") {
+                choice("Sound", $watching.voice, Watching.voices) { voice in
+                    switch voice {
+                    case "original": "Original"
+                    case "phone": "Like iPhone"
+                    default: Locale.current.localizedString(forLanguageCode: voice)?.localizedCapitalized ?? voice
+                    }
+                }
+            }
+            Text("Many videos have dubs made by a computer. Original always plays the language the video was made in. If a video doesn't have the language you choose here, you hear the original.")
+                .font(.small)
+                .foregroundStyle(palette[.onSurfaceVariant])
+                .padding(.horizontal, 16)
             Rows(title: "Usual quality and speed") {
                 choice("On Wi-Fi", $watching.wifiHeight, [0, 2160, 1440, 1080, 720, 480, 360], height)
                 choice("On mobile data", $watching.mobileHeight, [0, 1080, 720, 480, 360, 240, 144], height)

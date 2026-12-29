@@ -65,6 +65,21 @@ enum Problem: LocalizedError {
 struct Loaded: Sendable {
     var player: Player
     var reply: Data
+    /// The wish `player` was read with.
+    var voice: String?
+
+    struct Phone: Encodable {
+        var av1 = YouTube.av1
+        var voice: String?
+        var tallest: Int?
+        var itag: Int?
+        var reply: Int?
+    }
+
+    init?(_ reply: Data, voice: String?) {
+        guard let player: Player = Core.value(rt_player, Core.joined(Phone(voice: voice), reply)) else { return nil }
+        (self.player, self.reply, self.voice) = (player, reply, voice)
+    }
 }
 
 actor YouTube {
@@ -272,6 +287,9 @@ actor YouTube {
     /// Addresses of streams run out, so a second try has to ask again.
     func forget(_ video: String) { players[video] = nil }
 
+    /// Another language is wanted from now on.
+    func forgetPlayers() { players = [:] }
+
     private func pageTask(_ video: String) -> Task<Watch, Error> {
         if let kept = pages[video], kept.isFresh { return kept.task }
         let task = Task {
@@ -288,15 +306,14 @@ actor YouTube {
         if let kept = players[video], kept.isFresh { return kept.task }
         let task = Task {
             let reply = try await send(Ask(ask: "player", video: video, visitor: await visitorCode()))
-            guard let player: Player = Core.value(rt_player, Core.joined(["av1": Self.av1], reply)) else {
-                throw Problem.unreadable
-            }
+            guard let loaded = Loaded(reply, voice: Voice.wish) else { throw Problem.unreadable }
+            let player = loaded.player
             if let problem = player.problem { throw Problem.youtube(problem) }
             if !player.live {
                 if let video = first(of: player) { _ = indexTask(video) }
                 if let sound = player.audio { _ = indexTask(sound) }
             }
-            return Loaded(player: player, reply: reply)
+            return loaded
         }
         players = players.filter { $0.value.isFresh }
         players[video] = Kept(task: task)

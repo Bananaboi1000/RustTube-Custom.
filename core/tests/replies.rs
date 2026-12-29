@@ -272,7 +272,7 @@ fn streams() -> Value {
 }
 
 fn play(reply: &Value, av1: bool) -> Player {
-    player(&read(reply.to_string().as_bytes()).unwrap(), av1)
+    player(&read(reply.to_string().as_bytes()).unwrap(), av1, None)
 }
 
 #[test]
@@ -398,4 +398,52 @@ fn shorts_follow_each_other_without_ads() {
     );
     assert_eq!(ids(&feed), ["aaaaaaaaaaa", "ccccccccccc"]);
     assert_eq!(feed.more.as_deref(), Some("NEXT"));
+}
+
+#[test]
+fn a_video_speaks_its_own_language() {
+    let sound = |id: &str, name: &str, kind: &str, usual: bool| {
+        let mut s = stream(140, "audio/mp4; codecs=\"mp4a.40.2\"", 0, 130_000);
+        s["url"] = json!(format!(
+            "https://video.example/140?xtags=acont%3D{kind}%3Alang%3Dx"
+        ));
+        s["audioTrack"] = json!({ "id": id, "displayName": name, "audioIsDefault": usual });
+        s
+    };
+    let speaks = |sounds: Vec<Value>, wish: Option<&str>| {
+        let mut reply = streams();
+        let video = reply["streamingData"]["adaptiveFormats"][0].clone();
+        reply["streamingData"]["adaptiveFormats"] = json!([vec![video], sounds].concat());
+        let player = player(&read(reply.to_string().as_bytes()).unwrap(), false, wish);
+        player.voice.unwrap().id
+    };
+    let dub = || sound("en-US.10", "English (US)", "dubbed-auto", true);
+    // YouTube calls the English dub "default". Any one sign of the original is enough.
+    assert_eq!(
+        speaks(vec![dub(), sound("fr.4", "French", "", false)], None),
+        "fr.4"
+    );
+    assert_eq!(
+        speaks(
+            vec![dub(), sound("fr.9", "French", "original", false)],
+            None
+        ),
+        "fr.9"
+    );
+    assert_eq!(
+        speaks(
+            vec![dub(), sound("fr.9", "French original", "", false)],
+            None
+        ),
+        "fr.9"
+    );
+    assert_eq!(
+        speaks(vec![dub(), sound("fr.9", "French", "", false)], None),
+        "fr.9"
+    );
+    // A wish counts, but only if the video has it
+    let both = || vec![sound("fr.4", "French", "original", false), dub()];
+    assert_eq!(speaks(both(), Some("en")), "en-US.10");
+    assert_eq!(speaks(both(), Some("en-US.10")), "en-US.10");
+    assert_eq!(speaks(both(), Some("de")), "fr.4");
 }

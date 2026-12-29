@@ -30,6 +30,17 @@ pub struct Caption {
     pub automatic: bool,
 }
 
+/// One of the languages a video can be heard in.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Voice {
+    /// "fr.4", or nothing when there is only one.
+    pub id: String,
+    /// "fr" or "en-US"
+    pub language: String,
+    /// "French original"
+    pub name: String,
+}
+
 #[derive(Debug, Default, PartialEq, Serialize)]
 pub struct Player {
     /// Why it cannot be played, in YouTube's words.
@@ -47,19 +58,27 @@ pub struct Player {
     /// One stream for each height, the best this phone can decode, tallest first.
     pub video: Vec<Stream>,
     pub audio: Option<Stream>,
+    /// What that sound speaks, and everything there is, the original first.
+    pub voice: Option<Voice>,
+    pub voices: Vec<Voice>,
     /// Picture and sound in one file, for when nothing else is there.
     pub simple: Option<String>,
     pub captions: Vec<Caption>,
     pub expires_in: u64,
 }
 
-/// `av1`: the phone has a chip for AV1 (iPhone 15 Pro and newer).
-pub fn player(reply: &Json, av1: bool) -> Player {
+/// `av1`: the phone has a chip for AV1 (iPhone 15 Pro and newer). `voice`: a language or
+/// the id of a [`Voice`], if the original is not wanted.
+pub fn player(reply: &Json, av1: bool, voice: Option<&str>) -> Player {
     let status = reply.text_at("playabilityStatus/status").unwrap_or("ERROR");
     let about = reply.get("videoDetails");
     let streams = reply.get("streamingData");
     let all = streams.map_or(&[][..], |s| s.list_at("adaptiveFormats"));
 
+    let voices = voices(all);
+    let (voice, audio) = choose(&voices, voice)
+        .and_then(|place| voices.get(place).cloned())
+        .unzip();
     let mut player = Player {
         wants_sign_in: status == "LOGIN_REQUIRED",
         title: about.and_then(|a| a.words_at("title")),
@@ -70,7 +89,9 @@ pub fn player(reply: &Json, av1: bool) -> Player {
         live: about.is_some_and(|a| a.is_true_at("isLive")),
         hls: streams.and_then(|s| https(s.text_at("hlsManifestUrl"))),
         video: videos(all, av1),
-        audio: audio(all),
+        audio,
+        voice,
+        voices: voices.into_iter().map(|(v, _)| v).collect(),
         simple: streams.and_then(|s| {
             s.list_at("formats")
                 .iter()
@@ -159,20 +180,75 @@ fn videos(all: &[Json], av1: bool) -> Vec<Stream> {
     best
 }
 
-/// The best sound in the language the video was made in. YouTube marks that one
-/// with ".4"; its own "default" can be a translation spoken by a computer.
-fn audio(all: &[Json]) -> Option<Stream> {
-    all.iter()
+/// Every language of a video, the original first, each with its best sound.
+fn voices(all: &[Json]) -> Vec<(Voice, Stream)> {
+    let mut best: Vec<(u8, Voice, Stream)> = Vec::new();
+    for f in all
+        .iter()
         .filter(|f| mime(f).starts_with("audio/mp4") && mime(f).contains("mp4a"))
-        .filter_map(|f| {
-            let original = f
-                .text_at("audioTrack/id")
-                .is_none_or(|id| id.ends_with(".4"));
-            let usual = f.is_true_at("audioTrack/audioIsDefault");
-            Some(((original, usual), stream(f)?))
-        })
-        .max_by_key(|(rank, s)| (*rank, s.bitrate))
-        .map(|(_, stream)| stream)
+    {
+        let Some(stream) = stream(f) else { continue };
+        let id = f.text_at("audioTrack/id").unwrap_or_default();
+        let rank = originality(id, &stream.url, f);
+        let voice = Voice {
+            id: id.to_owned(),
+            language: id.split('.').next().unwrap_or_default().to_owned(),
+            name: f.words_at("audioTrack/displayName").unwrap_or_default(),
+        };
+        match best.iter_mut().find(|(_, v, _)| v.id == id) {
+            Some(other) if stream.bitrate > other.2.bitrate => *other = (rank, voice, stream),
+            Some(_) => {}
+            None => best.push((rank, voice, stream)),
+        }
+    }
+    best.sort_by_key(|(rank, ..)| std::cmp::Reverse(*rank));
+    best.into_iter().map(|(_, v, s)| (v, s)).collect()
+}
+
+/// How sure it is that this is the language the video was made in. YouTube says so in
+/// three ways, and not always in all of them. What it calls "default" is only the last
+/// resort: that can be a translation spoken by a computer, in the language of the phone.
+fn originality(id: &str, url: &str, format: &Json) -> u8 {
+    let kind = url
+        .split("acont%3D")
+        .nth(1)
+        .or_else(|| url.split("acont=").nth(1))
+        .unwrap_or_default();
+    let name = format
+        .words_at("audioTrack/displayName")
+        .unwrap_or_default()
+        .to_lowercase();
+    if id.is_empty() || kind.starts_with("original") || id.ends_with(".4") {
+        4
+    } else if name.contains("original") {
+        3
+    } else if kind.starts_with("dubbed") || kind.starts_with("descriptive") || id.ends_with(".10") {
+        0
+    } else if format.is_true_at("audioTrack/audioIsDefault") {
+        2
+    } else {
+        1
+    }
+}
+
+/// The voice someone wants: one of the video, or a language. Without a wish, or when the
+/// video doesn't have it, the original.
+fn choose(voices: &[(Voice, Stream)], wish: Option<&str>) -> Option<usize> {
+    let main = |language: &str| {
+        language
+            .split('-')
+            .next()
+            .unwrap_or_default()
+            .to_lowercase()
+    };
+    let wished = wish.filter(|w| !w.is_empty()).and_then(|wish| {
+        let speaks = |v: &Voice| !v.language.is_empty() && main(&v.language) == main(wish);
+        voices
+            .iter()
+            .position(|(v, _)| v.id == wish)
+            .or_else(|| voices.iter().position(|(v, _)| speaks(v)))
+    });
+    wished.or((!voices.is_empty()).then_some(0))
 }
 
 /// The address without the form YouTube chose, so that the app can ask for its own.

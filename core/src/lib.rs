@@ -177,18 +177,18 @@ functions! {
     /// [`player::Player`] out.
     rt_player(input) {
         #[derive(Deserialize)]
-        struct Phone { av1: bool }
+        struct Phone { av1: bool, voice: Option<String> }
         let (phone, reply) = two::<Phone>(input)?;
-        to(&player::player(&json::read(reply)?, phone.av1))
+        to(&player::player(&json::read(reply)?, phone.av1, phone.voice.as_deref()))
     }
 
     /// The same as for [`rt_player`], with `"tallest"` if there is a limit, in.
     /// The first playlist for Apple's player out, as text.
     rt_master(input) {
         #[derive(Deserialize)]
-        struct Phone { av1: bool, tallest: Option<u64> }
+        struct Phone { av1: bool, tallest: Option<u64>, voice: Option<String> }
         let (phone, reply) = two::<Phone>(input)?;
-        let player = player::player(&json::read(reply)?, phone.av1);
+        let player = player::player(&json::read(reply)?, phone.av1, phone.voice.as_deref());
         hls::master(&player, phone.tallest).map(String::into_bytes)
     }
 
@@ -196,10 +196,10 @@ functions! {
     /// bytes) and the stream's table of contents in. Its playlist out, as text.
     rt_pieces(input) {
         #[derive(Deserialize)]
-        struct Which { av1: bool, itag: u64, reply: usize }
+        struct Which { av1: bool, itag: u64, reply: usize, voice: Option<String> }
         let (which, rest) = two::<Which>(input)?;
         let (reply, index) = rest.split_at_checked(which.reply)?;
-        let player = player::player(&json::read(reply)?, which.av1);
+        let player = player::player(&json::read(reply)?, which.av1, which.voice.as_deref());
         let stream = player.video.iter().chain(&player.audio).find(|s| s.itag == which.itag)?;
         hls::pieces(stream, index).map(String::into_bytes)
     }

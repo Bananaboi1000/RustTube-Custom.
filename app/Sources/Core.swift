@@ -156,6 +156,22 @@ struct Stream: Codable, Hashable, Sendable {
     var index: [Int]
 }
 
+/// A language a video can be heard in.
+struct Voice: Codable, Hashable, Sendable {
+    var id: String
+    var language: String
+    var name: String
+
+    /// The language it wants to be, for the setting: nothing means the original.
+    static var wish: String? {
+        switch UserDefaults.standard.string(forKey: "voice") ?? "original" {
+        case "original": nil
+        case "phone": Locale.preferredLanguages.first
+        case let language: language
+        }
+    }
+}
+
 struct Player: Codable, Sendable {
     var problem: String?
     var wants_sign_in: Bool
@@ -168,6 +184,9 @@ struct Player: Codable, Sendable {
     var hls: String?
     var video: [Stream]
     var audio: Stream?
+    var voice: Voice?
+    /// The original first.
+    var voices: [Voice] = []
     var simple: String?
     var captions: [Caption] = []
 }

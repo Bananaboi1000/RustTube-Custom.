@@ -43,6 +43,8 @@ final class PlayerModel: NSObject {
     private(set) var standing: Standing?
     private(set) var captions: [Caption] = []
     private(set) var caption: Caption?
+    private(set) var voices: [Voice] = []
+    private(set) var voice: Voice?
     private var lines: [Line] = []
 
     var queue: [Item] = []
@@ -59,6 +61,7 @@ final class PlayerModel: NSObject {
     @ObservationIgnored let surface = PlayerSurface()
     @ObservationIgnored let player = AVPlayer()
     @ObservationIgnored private var playlists: Playlists?
+    @ObservationIgnored private var loadedVideo: Loaded?
     @ObservationIgnored private var ways: [Way] = []
     @ObservationIgnored private var opening: Task<Void, Never>?
     @ObservationIgnored private var watching: Set<AnyCancellable> = []
@@ -101,6 +104,8 @@ final class PlayerModel: NSObject {
         super.init()
         surface.playerLayer.player = player
         player.allowsExternalPlayback = true
+        // Left to itself it would take the language of the phone, and so a dub.
+        player.appliesMediaSelectionCriteriaAutomatically = false
         player.audiovisualBackgroundPlaybackPolicy = .continuesIfPossible
         watch()
         listenToLockScreen()
@@ -179,6 +184,7 @@ final class PlayerModel: NSObject {
         watchingItem = []
         player.replaceCurrentItem(with: nil)
         (page, pageProblem, problem, history, playlists) = (nil, nil, nil, nil, nil)
+        (voices, voice, loadedVideo) = ([], nil, nil)
         (seconds, length, startAt, heights, ways) = (0, 0, 0, [], [])
         (isPlaying, isWaiting, hasEnded, isLive) = (false, false, false, false)
     }
@@ -300,6 +306,8 @@ final class PlayerModel: NSObject {
         length = video.seconds
         heights = video.video.map(\.height)
         captions = video.captions
+        (voices, voice, loadedVideo) = (video.voices, video.voice, loaded)
+        note("speaks \(video.voice?.id ?? "?") of \(video.voices.map { "\($0.id) \($0.name)" })")
         let theirs = video.hls.flatMap { URL(string: $0) }.map(Way.youtubes)
         let simple = video.simple.flatMap { URL(string: $0) }.map(Way.simple)
         let ours: Way? = video.live || video.video.isEmpty || video.audio == nil ? nil : .streams
@@ -351,6 +359,7 @@ final class PlayerModel: NSObject {
         }
         let next = AVPlayerItem(asset: asset)
         next.audioTimePitchAlgorithm = .spectral
+        speak(next)
         if let limit { next.preferredMaximumResolution = CGSize(width: limit * 16 / 9, height: limit) }
         watch(next)
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
@@ -410,8 +419,27 @@ final class PlayerModel: NSObject {
         limit = height
         guard let item else { return }
         startAt = seconds
+        if let loadedVideo { return play(loadedVideo) }
         Task {
             if let loaded = try? await YouTube.shared.player(item.id), self.item?.id == item.id { play(loaded) }
+        }
+    }
+
+    /// Goes on in another language, only for this video.
+    func choose(_ voice: Voice) {
+        guard voice != self.voice, let loadedVideo, let other = Loaded(loadedVideo.reply, voice: voice.id) else { return }
+        if seconds > 0 { startAt = seconds }
+        play(other)
+    }
+
+    /// A playlist YouTube made can have several languages, too.
+    private func speak(_ new: AVPlayerItem) {
+        guard let voice, !voice.language.isEmpty || !voice.name.isEmpty else { return }
+        Task {
+            guard let group = try? await new.asset.loadMediaSelectionGroup(for: .audible), group.options.count > 1 else { return }
+            let main = { (language: String) in language.split(separator: "-").first.map(String.init) ?? "" }
+            let fits = group.options.filter { main($0.extendedLanguageTag ?? "") == main(voice.language) }
+            if let option = fits.first(where: { $0.extendedLanguageTag == voice.language }) ?? fits.first { new.select(option, in: group) }
         }
     }
 
@@ -808,18 +836,12 @@ private final class Playlists: NSObject, AVAssetResourceLoaderDelegate, @uncheck
     }
 
     private func playlist(_ name: String) async -> Data? {
-        struct Phone: Encodable {
-            var av1 = YouTube.av1
-            var tallest: Int?
-            var itag: Int?
-            var reply: Int?
-        }
         guard let itag = Int(name) else {
-            return Core.call(rt_master, Core.joined(Phone(tallest: limit), loaded.reply))
+            return Core.call(rt_master, Core.joined(Loaded.Phone(voice: loaded.voice, tallest: limit), loaded.reply))
         }
         let all = loaded.player.video + [loaded.player.audio].compactMap { $0 }
         guard let stream = all.first(where: { $0.itag == itag }), let index = try? await YouTube.shared.index(of: stream)
         else { return nil }
-        return Core.call(rt_pieces, Core.joined(Phone(itag: itag, reply: loaded.reply.count), loaded.reply, index))
+        return Core.call(rt_pieces, Core.joined(Loaded.Phone(voice: loaded.voice, itag: itag, reply: loaded.reply.count), loaded.reply, index))
     }
 }

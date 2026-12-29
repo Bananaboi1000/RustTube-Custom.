@@ -538,6 +538,14 @@ private struct Controls: View {
                     }
                 }
                 .pickerStyle(.menu)
+                if model.voices.count > 1 {
+                    Picker("Language", selection: Binding(get: { model.voice }, set: { if let voice = $0 { model.choose(voice) } })) {
+                        ForEach(model.voices, id: \.self) { voice in
+                            Text(voice.name.isEmpty ? voice.language : voice.name).tag(Voice?.some(voice))
+                        }
+                    }
+                    .pickerStyle(.menu)
+                }
                 if !model.captions.isEmpty {
                     Picker("Captions", selection: Binding(get: { model.caption }, set: { model.choose($0) })) {
                         Text("Off").tag(Caption?.none)
