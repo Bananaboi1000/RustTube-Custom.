@@ -90,10 +90,12 @@ final class RemoteTests: XCTestCase {
         XCTAssertTrue(app.buttons["Sign in"].waitForExistence(timeout: 20))
         press(.down, 2)
         press(.select)
+        let cancel = app.buttons["Cancel"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 10), "The page to sign in doesn't open")
         picture("sign-in", after: 8)
         press(.menu)
-        picture("sign-in-closed", after: 2)
-        XCTAssertTrue(app.buttons["Sign in"].waitForExistence(timeout: 5))
+        XCTAssertTrue(cancel.waitForNonExistence(timeout: 5), "The page to sign in doesn't close")
+        picture("sign-in-closed", after: 1)
     }
 
     func testSearch() {
@@ -109,6 +111,7 @@ final class RemoteTests: XCTestCase {
     /// The menu button leads out of the player, however deep someone is.
     private func leavePlayer() {
         let home = app.buttons["Music"]
+        XCTAssertFalse(home.isHittable, "The player never opened")
         for _ in 0..<8 where !home.exists || !home.isHittable {
             press(.menu)
             Thread.sleep(forTimeInterval: 0.8)
@@ -144,7 +147,44 @@ final class RemoteTests: XCTestCase {
         picture("player-more")
         press(.down)
         picture("player-more-card")
+        // YouTube doesn't know this one, so it ends in words and not in the old picture.
+        press(.select)
+        XCTAssertTrue(app.buttons["Close"].waitForExistence(timeout: 20), "The chosen video doesn't open")
+        picture("player-more-chosen")
         leavePlayer()
+    }
+
+    func testLightPlayer() {
+        start("-mode", "light", "-demo", "YES")
+        Thread.sleep(forTimeInterval: 12)
+        press(.down, 2)
+        press(.right)
+        picture("player-more-light")
+        leavePlayer()
+    }
+
+    /// A long press offers the channel, and the menu button leads back to the same card.
+    func testChannel() {
+        start("-mode", "dark", "-hidesShorts", "YES")
+        XCTAssertTrue(app.buttons["Music"].waitForExistence(timeout: 30))
+        Thread.sleep(forTimeInterval: 8)
+        press(.down, 3)
+        picture("shorts-hidden")
+        XCUIRemote.shared.press(.select, forDuration: 1.5)
+        let channel = app.buttons["Go to channel"]
+        XCTAssertTrue(channel.waitForExistence(timeout: 5), "A long press offers nothing")
+        picture("long-press")
+        for _ in 0..<4 where !channel.hasFocus { press(.down) }
+        press(.select)
+        picture("channel-loading", after: 0.5)
+        picture("channel", after: 6)
+        press(.down, 2)
+        picture("channel-further")
+        XCTAssertFalse(app.buttons["Music"].isHittable, "The channel doesn't open")
+        for _ in 0..<4 where !app.buttons["Music"].isHittable { press(.menu) }
+        picture("channel-back", after: 1.5)
+        XCTAssertTrue(app.buttons["Music"].exists, "The menu button leads out of the app")
+        XCTAssertEqual(app.state, .runningForeground)
     }
 
     /// A video YouTube refuses here has to end in words and a way out, not in a black screen.
@@ -156,9 +196,12 @@ final class RemoteTests: XCTestCase {
         picture("video-card")
         press(.select)
         picture("video-opening", after: 0.3)
-        picture("video-after", after: 15)
-        press(.menu, 2)
-        picture("video-closed", after: 2)
+        let close = app.buttons["Close"]
+        XCTAssertTrue(close.waitForExistence(timeout: 25), "There are no words and no way out")
+        picture("video-after")
+        press(.menu)
+        XCTAssertTrue(close.waitForNonExistence(timeout: 5), "The words don't go away")
+        picture("video-closed")
         XCTAssertEqual(app.state, .runningForeground)
     }
 }

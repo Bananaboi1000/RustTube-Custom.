@@ -42,6 +42,7 @@ The core never touches the network or the disk. It turns questions into requests
 | `app/Sources/Player.swift` | Plays, also in the background |
 | `app/Sources/WatchScreen.swift` | The large player, the small one and everything between |
 | `app/Sources/Parts.swift`, `Theme.swift` | Material parts and springs |
+| `tv/Sources` | The Apple TV app: own screens for the remote, Apple's TV player. `project.yml` lists what it takes from `app/Sources` |
 
 ## Why it is fast
 

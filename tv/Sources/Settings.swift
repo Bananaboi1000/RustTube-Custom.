@@ -65,7 +65,14 @@ struct SettingsPage: View {
         }
         .scrollClipDisabled()
         .background { palette[.surface].ignoresSafeArea() }
-        .onChange(of: keepsWatched) { Watched.isKept = keepsWatched }
+        .onChange(of: keepsWatched) {
+            Watched.isKept = keepsWatched
+            guard !keepsWatched, !account.isSignedIn else { return }
+            // What was made from those videos goes with them.
+            HomeStore.forgetSaved()
+            HomeStore.shared.load()
+            Task { await Pictures.shared.forget() }
+        }
     }
 
     private func group(_ title: String, @ViewBuilder _ rows: () -> some View) -> some View {

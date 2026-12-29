@@ -86,7 +86,7 @@ struct VideoCard: View {
             }
         }
         .buttonStyle(Bare())
-        .modifier(MoreToDo(item: item))
+        .modifier(MoreToDo(item: item, rest: rest))
         .accessibilityElement(children: .combine)
     }
 }
@@ -130,13 +130,14 @@ private struct ChannelCard: View {
 /// What a long press on the remote offers.
 private struct MoreToDo: ViewModifier {
     var item: Item
+    var rest: [Item] = []
 
     func body(content: Content) -> some View {
         content.contextMenu {
             if item.kind != .playlist {
-                Button("Play from the start", systemImage: "gobackward") { Cinema.shared.open(item, fromStart: true) }
+                Button("Play from the start", systemImage: "gobackward") { Cinema.shared.open(item, then: rest, fromStart: true) }
             }
-            if let channel = item.channel, channel.id != nil {
+            if let channel = item.channel, let id = channel.id, id != Stage.shared.channel?.id {
                 Button("Go to channel", systemImage: "person.crop.circle") { Stage.shared.show(.channel(channel)) }
             }
         }

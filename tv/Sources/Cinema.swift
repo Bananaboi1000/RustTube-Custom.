@@ -21,19 +21,28 @@ final class Cinema: NSObject, AVPlayerViewControllerDelegate {
     @ObservationIgnored private let player = AVPlayer()
     @ObservationIgnored private let words = CaptionLabel()
 
-    @ObservationIgnored private var queue: [Item] = []
+    /// What YouTube suggests after this one. The old list stays until the new one is there.
+    private(set) var suggestions: [Item] = []
+    @ObservationIgnored private(set) var queue: [Item] = []
     @ObservationIgnored private var seconds = 0.0
     @ObservationIgnored private var length = 0.0
     @ObservationIgnored private var isLive = false
     @ObservationIgnored private var hasEnded = false
     /// Where the video should be once it is there, or nothing.
     @ObservationIgnored private var startAt: Double?
+    /// To the second, because someone was watching right there. Otherwise a bit earlier is nice.
+    @ObservationIgnored private var isExact = false
+    /// Someone paused it, so it must not start by itself after loading again.
+    @ObservationIgnored private var staysPaused = false
+    @ObservationIgnored private var opened = Date()
     @ObservationIgnored private var limit: Int?
     @ObservationIgnored private var speed: Float = 1
 
     @ObservationIgnored private var loaded: Loaded?
     @ObservationIgnored private var playlists: Playlists?
     @ObservationIgnored private var ways: [Way] = []
+    /// Fresh addresses, asked for because the server refused the old ones.
+    @ObservationIgnored private var renewing: Task<Loaded?, Never>?
     @ObservationIgnored private var renewals = 0
     @ObservationIgnored private var renewedAt = -100.0
     @ObservationIgnored private var opening: Task<Void, Never>?
@@ -43,6 +52,8 @@ final class Cinema: NSObject, AVPlayerViewControllerDelegate {
     @ObservationIgnored private var captions: [Caption] = []
     @ObservationIgnored private var caption: Caption?
     @ObservationIgnored private var lines: [Line] = []
+    /// The ones from the settings were shown once, or someone chose others.
+    @ObservationIgnored private var hasChosenCaption = false
     @ObservationIgnored private var standing: Standing?
     @ObservationIgnored private var asking: Task<HistoryAddresses?, Never>?
     @ObservationIgnored private var history: History?
@@ -83,6 +94,20 @@ final class Cinema: NSObject, AVPlayerViewControllerDelegate {
                 words.widthAnchor.constraint(lessThanOrEqualTo: area.widthAnchor, multiplier: 0.72),
             ])
         }
+        // Left to itself it would take the language of the Apple TV, and so a dub.
+        player.appliesMediaSelectionCriteriaAutomatically = false
+        NotificationCenter.default.publisher(for: AVPlayer.rateDidChangeNotification, object: player)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] message in
+                guard let self, player.currentItem?.status == .readyToPlay else { return }
+                if player.rate > 0 { return staysPaused = false }
+                let reason = message.userInfo?[AVPlayer.rateDidChangeReasonKey] as? AVPlayer.RateDidChangeReason
+                guard reason == .setRateCalled || reason == .appBackgrounded else { return }
+                staysPaused = true
+                // YouTube hears at once where it was, for going on with the phone.
+                report(isLast: true)
+            }
+            .store(in: &watching)
         screen.publisher(for: \.isReadyForDisplay).receive(on: DispatchQueue.main).sink { [weak self] isReady in
             guard let self, isReady, isWaiting else { return }
             withAnimation(Motion.effect) { self.isWaiting = false }
@@ -94,16 +119,21 @@ final class Cinema: NSObject, AVPlayerViewControllerDelegate {
 
     // MARK: Opening and closing
 
-    func open(_ new: Item, then rest: [Item] = [], fromStart: Bool = false) {
-        leave()
+    func open(_ new: Item, then rest: [Item] = [], fromStart: Bool = false) { open(new, then: rest, fromStart: fromStart, inCorner: false) }
+
+    private func open(_ new: Item, then rest: [Item], fromStart: Bool, inCorner: Bool) {
+        // Without a video the corner would close.
+        leave(keepsPicture: inCorner)
+        opened = Date()
         item = new
         queue = rest
         startAt = fromStart ? nil : Places.shared.start(of: new)
         limit = Watching.shared.height > 0 ? Watching.shared.height : nil
-        isOpen = true
+        // In the corner the next one starts there, too.
+        if !inCorner { isOpen = true }
         describe()
         makeMenus()
-        askAccount(new.id)
+        askAccount(new.id, follows: !fromStart)
         load(new)
         Task {
             guard let address = new.thumbnail, let picture = await Pictures.shared.picture(address, width: 640) else { return }
@@ -116,6 +146,8 @@ final class Cinema: NSObject, AVPlayerViewControllerDelegate {
     func retry() {
         guard let item else { return }
         if seconds > 0 { startAt = seconds }
+        staysPaused = false
+        renewing = nil
         Task {
             await YouTube.shared.forget(item.id)
             if self.item?.id == item.id { load(item) }
@@ -126,25 +158,26 @@ final class Cinema: NSObject, AVPlayerViewControllerDelegate {
     func wasClosed() {
         guard !isInCorner, !isOpen else { return }
         leave()
-        (item, queue) = (nil, [])
+        (item, queue, suggestions) = (nil, [], [])
+        screen.customInfoViewControllers = []
         Task.detached(priority: .utility) { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
     }
 
-    private func leave() {
-        report(isLast: true)
-        keepPlace()
+    private func leave(keepsPicture: Bool = false) {
+        rest()
         opening?.cancel()
+        renewing?.cancel()
         watchingItem = []
-        player.replaceCurrentItem(with: nil)
+        if !keepsPicture { player.replaceCurrentItem(with: nil) }
         (page, problem, isWaiting) = (nil, nil, false)
         (seconds, length, startAt, isLive, hasEnded, savedAt) = (0, 0, nil, false, false, 0)
         (loaded, playlists, ways, renewals, renewedAt) = (nil, nil, [], 0, -100)
         (captions, caption, lines, standing) = ([], nil, [], nil)
         (asking, history, offersNext, speed) = (nil, nil, false, 1)
+        (renewing, isExact, staysPaused, hasChosenCaption) = (nil, false, false, false)
         player.defaultRate = 1
         words.say(nil)
         screen.contextualActions = []
-        screen.customInfoViewControllers = []
     }
 
     private func load(_ item: Item) {
@@ -195,8 +228,10 @@ final class Cinema: NSObject, AVPlayerViewControllerDelegate {
         captions = video.captions
         if let old = caption {
             // New addresses, but the same captions
-            caption = captions.first { $0.language == old.language && $0.automatic == old.automatic && $0.name == old.name } ?? old
-        } else if !Watching.shared.captions.isEmpty {
+            let same = captions.first { $0.language == old.language && $0.automatic == old.automatic && $0.name == old.name }
+            if let same, same != old { if lines.isEmpty { show(same) } else { caption = same } }
+        } else if !hasChosenCaption, !Watching.shared.captions.isEmpty {
+            hasChosenCaption = true
             show(track(in: Watching.shared.captions))
         }
         let others = [video.hls, video.simple].compactMap { $0.flatMap { URL(string: $0) } }.map(Way.address)
@@ -225,6 +260,7 @@ final class Cinema: NSObject, AVPlayerViewControllerDelegate {
 
     private func start(_ next: AVPlayerItem) {
         next.audioTimePitchAlgorithm = .spectral
+        speak(next)
         if let limit { next.preferredMaximumResolution = CGSize(width: limit * 16 / 9, height: limit) }
         watch(next)
         try? AVAudioSession.sharedInstance().setActive(true)
@@ -238,7 +274,17 @@ final class Cinema: NSObject, AVPlayerViewControllerDelegate {
         describe()
         markChapters()
         player.defaultRate = speed
-        player.play()
+        if staysPaused { player.pause() } else { player.play() }
+    }
+
+    /// A playlist YouTube made can have several languages, too.
+    private func speak(_ new: AVPlayerItem) {
+        guard let voice = loaded?.player.voice, !voice.language.isEmpty else { return }
+        Task {
+            guard let group = try? await new.asset.loadMediaSelectionGroup(for: .audible), group.options.count > 1 else { return }
+            let fits = group.options.filter { main($0.extendedLanguageTag ?? "") == main(voice.language) }
+            if let option = fits.first(where: { $0.extendedLanguageTag == voice.language }) ?? fits.first { new.select(option, in: group) }
+        }
     }
 
     private func watch(_ new: AVPlayerItem) {
@@ -251,10 +297,10 @@ final class Cinema: NSObject, AVPlayerViewControllerDelegate {
                 let duration = new.duration.seconds
                 if duration.isFinite, duration > 0 { length = duration }
                 if let place = startAt {
-                    startAt = nil
-                    if abs(new.currentTime().seconds - place) > 10 {
-                        player.seek(to: CMTime(seconds: place, preferredTimescale: 600))
-                    }
+                    // Known at once: the history and another change of quality ask for it.
+                    (startAt, seconds) = (nil, place)
+                    if abs(new.currentTime().seconds - place) > (isExact ? 0.7 : 10) { jump(to: place) }
+                    isExact = false
                 }
                 markChapters()
                 startHistory()
@@ -271,31 +317,61 @@ final class Cinema: NSObject, AVPlayerViewControllerDelegate {
                 self?.goOn(after: message.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error)
             }
             .store(in: &watchingItem)
+        NotificationCenter.default.publisher(for: AVPlayerItem.newErrorLogEntryNotification, object: new)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                // Known long before the loaded part has been played.
+                if new.errorLog()?.events.last?.errorComment?.contains("HTTP 40") == true { self?.renew() }
+            }
+            .store(in: &watchingItem)
     }
 
-    /// Plays on from the same second. For some videos the addresses only work for a few
-    /// seconds, and then new ones are needed. Everything else is tried in another way.
+    private func jump(to place: Double) {
+        let slack = CMTime(seconds: 0.5, preferredTimescale: 600)
+        player.seek(to: CMTime(seconds: place, preferredTimescale: 600), toleranceBefore: slack, toleranceAfter: slack)
+    }
+
+    /// For some videos the addresses only work for a few seconds. New ones are asked for at
+    /// once, while there is still something to play.
+    private func renew() {
+        guard renewing == nil, let id = item?.id, !isLive, problem == nil else { return }
+        let voice = loaded?.voice
+        renewing = Task {
+            await YouTube.shared.forget(id)
+            guard let fresh = try? await YouTube.shared.player(id) else { return nil }
+            // Stays in the language that was chosen for this video.
+            return voice.flatMap { Loaded(fresh.reply, voice: $0) } ?? fresh
+        }
+    }
+
+    /// Plays on from the same second, with new addresses or in another way.
     private func goOn(after error: Error?) {
-        if seconds > 0 { startAt = seconds }
-        let isRefusal = error.map { String(describing: $0).contains("HTTP 40") } ?? false
+        // One failure can be told twice.
+        watchingItem = []
+        if startAt == nil, seconds > 0 { startAt = seconds }
+        if error.map({ String(describing: $0).contains("HTTP 40") }) ?? false { renew() }
+        guard let asked = renewing, let id = item?.id else { return tryNextWay() }
+        renewing = nil
         renewals = abs(seconds - renewedAt) > 3 ? 1 : renewals + 1
         renewedAt = seconds
-        guard isRefusal, !isLive, renewals <= 3, let id = item?.id else { return tryNextWay() }
-        let voice = loaded?.voice
+        guard renewals <= 3 else { return tryNextWay() }
+        let failed = player.currentItem
         Task {
-            await YouTube.shared.forget(id)
-            let fresh = try? await YouTube.shared.player(id)
-            guard item?.id == id else { return }
-            // Stays in the language that was chosen for this video.
-            if let fresh { play(voice.flatMap { Loaded(fresh.reply, voice: $0) } ?? fresh) } else { tryNextWay() }
+            let fresh = await asked.value
+            // Something else was chosen meanwhile, and that plays already.
+            guard item?.id == id, player.currentItem === failed, problem == nil else { return }
+            if let fresh { play(fresh) } else { tryNextWay() }
         }
     }
 
     /// Five times a second while it plays.
     private func passed(_ now: Double) {
-        guard now.isFinite, startAt == nil, item != nil else { return }
+        guard now.isFinite, startAt == nil, item != nil, player.currentItem != nil else { return }
         seconds = now
-        words.say(lines.last { $0.start <= now }.flatMap { now < $0.end ? $0.words : nil })
+        // Someone went back after the end.
+        if hasEnded, now < length - 1 { hasEnded = false }
+        if isWaiting, screen.isReadyForDisplay { isWaiting = false }
+        sayLine()
         if abs(now - savedAt) > 5, !isLive, length > 0, let item {
             savedAt = now
             Places.shared.keep(item, at: now, of: length, isLeaving: false)
@@ -305,7 +381,14 @@ final class Cinema: NSObject, AVPlayerViewControllerDelegate {
         if isNearEnd != offersNext { offerNext(isNearEnd) }
     }
 
-    func keepPlace() {
+    private func sayLine() {
+        let now = seconds
+        words.say(lines.last { $0.start <= now }.flatMap { now < $0.end ? $0.words : nil })
+    }
+
+    /// When a video is left or the Apple TV goes to sleep.
+    func rest() {
+        report(isLast: true)
         guard let item, length > 0, !isLive else { return }
         Places.shared.keep(item, at: hasEnded ? length : startAt ?? seconds, of: length, isLeaving: true)
     }
@@ -318,7 +401,7 @@ final class Cinema: NSObject, AVPlayerViewControllerDelegate {
 
     private func playNext() {
         guard let next else { return }
-        open(next, then: Array(queue.dropFirst()))
+        open(next, then: Array(queue.dropFirst()), fromStart: false, inCorner: isInCorner && !isOpen)
     }
 
     private func offerNext(_ isOn: Bool) {
@@ -381,8 +464,10 @@ final class Cinema: NSObject, AVPlayerViewControllerDelegate {
 
     /// The tab with more videos, one swipe down from the time line.
     private func showMore() {
-        guard page?.next.isEmpty == false else { return }
-        let more = UIHostingController(rootView: MoreVideos().themed())
+        suggestions = (page?.next.blocks.flatMap(\.items) ?? []).filter { $0.kind == .video }
+        // One is enough. A new one would take away the card that was just chosen.
+        guard !suggestions.isEmpty, screen.customInfoViewControllers.isEmpty else { return }
+        let more = UIHostingController(rootView: MoreVideos())
         more.title = "More videos"
         more.preferredContentSize = CGSize(width: 0, height: 360)
         more.view.backgroundColor = .clear
@@ -467,11 +552,14 @@ final class Cinema: NSObject, AVPlayerViewControllerDelegate {
     /// The same video comes again, from here on.
     private func again(_ loaded: Loaded?) {
         guard let loaded else { return }
-        if seconds > 0 { startAt = seconds }
+        if startAt == nil, seconds > 0 { startAt = seconds }
+        isExact = true
+        renewing = nil
         play(loaded)
     }
 
     private func choose(_ caption: Caption?) {
+        hasChosenCaption = true
         show(caption)
         makeMenus()
     }
@@ -483,7 +571,10 @@ final class Cinema: NSObject, AVPlayerViewControllerDelegate {
         guard let caption else { return }
         Task {
             let lines = await YouTube.shared.lines(caption)
-            if self.caption == caption { self.lines = lines }
+            guard self.caption == caption else { return }
+            self.lines = lines
+            // A paused video doesn't tell the time.
+            sayLine()
         }
     }
 
@@ -543,12 +634,28 @@ final class Cinema: NSObject, AVPlayerViewControllerDelegate {
     }
 
     /// Only with a history: without one YouTube doesn't get to know what is open.
-    private func askAccount(_ id: String) {
+    private func askAccount(_ id: String, follows: Bool) {
         guard Account.shared.isSignedIn, Account.shared.keepsHistory else { return }
-        asking = Task {
+        let asking = Task { () -> HistoryAddresses? in
             guard let key = try? await Account.shared.key() else { return nil }
             return await YouTube.shared.historyAddresses(id, key: key)
         }
+        self.asking = asking
+        guard follows else { return }
+        Task {
+            if let place = await asking.value?.start, item?.id == id { follow(to: place) }
+        }
+    }
+
+    /// YouTube knows to the second where the account stopped, maybe in another app.
+    private func follow(to place: Double) {
+        let here = max(startAt ?? 0, seconds)
+        guard let item, Watching.shared.goesOn, !isLive, place > 15, abs(place - here) > 10,
+              place > here || !Places.shared.isFresh(item.id), length == 0 || place < length * 0.95,
+              // Later it would only be a surprise.
+              -opened.timeIntervalSinceNow < 10
+        else { return }
+        if player.currentItem?.status == .readyToPlay, startAt == nil { jump(to: place) } else { startAt = place }
     }
 
     private func startHistory() {
@@ -573,9 +680,13 @@ final class Cinema: NSObject, AVPlayerViewControllerDelegate {
         self.history?.last = Date()
         self.history?.from = seconds
         let seconds = seconds
+        // tvOS freezes an app that was left. This asks for the moment the report needs.
+        let time = UIApplication.shared.beginBackgroundTask()
         Task {
-            guard let key = try? await Account.shared.key() else { return }
-            await YouTube.shared.report(history.addresses.progress, play: history.play, from: history.from, seconds: seconds, started: false, key: key)
+            if let key = try? await Account.shared.key() {
+                await YouTube.shared.report(history.addresses.progress, play: history.play, from: history.from, seconds: seconds, started: false, key: key)
+            }
+            if time != .invalid { UIApplication.shared.endBackgroundTask(time) }
         }
     }
 
@@ -740,13 +851,15 @@ private struct MoreVideos: View {
     var body: some View {
         ScrollView(.horizontal) {
             LazyHStack(alignment: .top, spacing: 36) {
-                ForEach((cinema.page?.next.blocks.flatMap(\.items) ?? []).filter { $0.kind == .video }) { item in
-                    VideoCard(item: item, width: 340)
-                }
+                // What was in line, from a playlist for example, still comes after it.
+                ForEach(cinema.suggestions) { VideoCard(item: $0, width: 340, rest: cinema.queue) }
             }
             .padding(.horizontal, 80)
             .padding(.vertical, 24)
         }
         .scrollClipDisabled()
+        // The player is dark in light mode, too.
+        .environment(\.palette, ThemeStore.shared.dark)
+        .environment(\.colorScheme, .dark)
     }
 }

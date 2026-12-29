@@ -33,7 +33,16 @@ final class Stage {
         Binding(get: { self.paths[tab] ?? [] }, set: { self.paths[tab] = $0 })
     }
 
+    /// The channel whose page someone is on.
+    var channel: Channel? {
+        if case .channel(let channel) = paths[tab]?.last { channel } else { nil }
+    }
+
     func show(_ page: Page) {
+        // Behind the player nobody would see it.
+        Cinema.shared.isOpen = false
+        // The same channel can come with more or less about it.
+        if case .channel(let new) = page, let channel, let id = new.id, id == channel.id { return }
         guard paths[tab]?.last != page else { return }
         paths[tab, default: []].append(page)
     }
@@ -78,21 +87,28 @@ private struct Main: View {
             Tab("Home", systemImage: "house.fill", value: Stage.Tab.home) { Pages(tab: .home) { HomePage() } }
             Tab("Search", systemImage: "magnifyingglass", value: Stage.Tab.search) { Pages(tab: .search) { SearchPage() } }
             Tab("Subscriptions", systemImage: "play.square.stack.fill", value: Stage.Tab.subscriptions) {
-                Pages(tab: .subscriptions) { MinePage(page: "subscriptions", title: "Subscriptions") }
+                Pages(tab: .subscriptions) { MinePage(title: "Subscriptions", pages: [("subscriptions", "Subscriptions")]) }
             }
-            Tab("Library", systemImage: "clock.arrow.circlepath", value: Stage.Tab.library) { Pages(tab: .library) { LibraryPage() } }
+            Tab("Library", systemImage: "clock.arrow.circlepath", value: Stage.Tab.library) {
+                Pages(tab: .library) { MinePage(title: "Library", pages: [("history", "History"), ("channels", "Subscribed channels")]) }
+            }
             Tab("Settings", systemImage: "gearshape.fill", value: Stage.Tab.settings) { Pages(tab: .settings) { SettingsPage() } }
         }
-        .fullScreenCover(isPresented: $cinema.isOpen, onDismiss: { cinema.wasClosed() }) { CinemaPage().themed() }
+        .fullScreenCover(isPresented: $cinema.isOpen, onDismiss: closed) { CinemaPage().themed() }
         .fullScreenCover(isPresented: $stage.isSigningIn, onDismiss: { account.stopSigningIn() }) { SignInPage().themed() }
         .onChange(of: account.isSignedIn) { _, isIn in if isIn { stage.isSigningIn = false } }
         .onChange(of: phase) {
             // An Apple TV is hardly ever turned off, so the app can be open for days.
-            if phase == .active { HomePage.refreshIfOld() } else if phase == .background { cinema.keepPlace() }
+            if phase == .active { HomePage.refreshIfOld() } else if phase == .background { cinema.rest() }
         }
         #if DEBUG
         .onAppear { Trying.start() }
         #endif
+    }
+
+    private func closed() {
+        cinema.wasClosed()
+        HomePage.refreshIfOld()
     }
 }
 

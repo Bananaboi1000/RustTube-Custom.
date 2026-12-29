@@ -39,6 +39,10 @@ Needs iOS 18 or newer. Apple does not allow apps like this in the App Store, so 
 
 Want SponsorBlock? Add the tweak [RustTube Extra](https://github.com/TrapNewz/RustTube-Extra) under **Tweaks** while you sign.
 
+### Apple TV
+
+There is an early version for Apple TV with tvOS 18 or newer: `RustTubeTV.ipa`. It is made for the remote and has fewer features than the iPhone app. Feather can't install it. You need a computer and a tool that signs apps for Apple TV.
+
 ### Other tools
 
 - **AltStore or SideStore:** add the same address as a source.

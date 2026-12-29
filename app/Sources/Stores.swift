@@ -40,6 +40,12 @@ final class ListModel {
 
     func wait() async { await loading?.value }
 
+    /// Empty again, and whatever is on its way is not wanted anymore.
+    func clear() {
+        loading?.cancel()
+        (feed, isLoading, problem, hasStopped) = (Feed(), false, nil, false)
+    }
+
     func more(kind: String, account: Bool = false, change: @escaping (Feed) -> Feed = { $0 }) {
         guard let token = feed.more, !isLoadingMore else { return }
         isLoadingMore = true
@@ -66,6 +72,8 @@ final class HomeStore {
     /// Nothing stands for the person's own recommendations.
     private(set) var topic: String?
     @ObservationIgnored private var hasBegun = false
+    /// When YouTube was asked last.
+    @ObservationIgnored private(set) var asked = Date.distantPast
 
     private nonisolated static let file = URL.cachesDirectory.appending(path: "home.json")
 
@@ -94,6 +102,7 @@ final class HomeStore {
     }
 
     func load(keeps: Bool = false) {
+        asked = Date()
         if topic == nil, !hasOwn { topic = Self.topics[0] }
         let topic = topic
         list.load(keeps: keeps) {

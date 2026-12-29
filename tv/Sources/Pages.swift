@@ -21,22 +21,33 @@ struct FeedPage<Top: View>: View {
     private var blocks: [Block] {
         var all: [Block] = []
         var waiting: [Item] = []
+        // What came before the first full row. It belongs below that one.
+        var held: [Block] = []
         func lay(_ count: Int) {
             guard count > 0 else { return }
             all.append(Block(title: nil, layout: .list, items: Array(waiting.prefix(count))))
             waiting.removeFirst(count)
         }
+        func layRows() { lay(waiting.count - waiting.count % Self.columns) }
         for var block in list.feed.blocks {
             if watching.hidesShorts { block.items.removeAll { $0.kind == .short } }
             if block.items.isEmpty { continue }
             if block.layout == .list, block.title == nil {
                 waiting += block.items
+                if !held.isEmpty, waiting.count >= Self.columns {
+                    lay(Self.columns)
+                    all += held
+                    held = []
+                }
             } else {
-                lay(waiting.count - waiting.count % Self.columns)
-                all.append(block)
+                layRows()
+                if all.isEmpty { held.append(block) } else { all.append(block) }
             }
         }
-        lay(waiting.count)
+        // The last row waits for more, so that no card has to move when that comes.
+        if list.feed.more == nil || list.hasStopped || !held.isEmpty { lay(waiting.count) } else { layRows() }
+        all += held
+        if all.isEmpty { lay(waiting.count) }
         return all
     }
 
@@ -55,9 +66,20 @@ struct FeedPage<Top: View>: View {
                 if let problem = list.problem {
                     Trouble(words: problem, retry: retry)
                 } else if list.isLoading {
-                    ProgressView().scaleEffect(1.6).frame(maxWidth: .infinity, minHeight: list.feed.isEmpty ? 400 : 120)
+                    ProgressView().scaleEffect(1.6)
+                        .frame(maxWidth: .infinity, minHeight: list.feed.isEmpty ? 400 : 120)
+                        // Something has to be chosen while a page has nothing else yet.
+                        .focusable(list.feed.isEmpty)
                 } else if list.hasStopped {
                     Trouble(words: "The next part didn't come.", retry: more)
+                } else if let next = list.feed.more {
+                    // Asks by itself, also when a part had nothing in it that is shown.
+                    ProgressView().scaleEffect(1.6).frame(maxWidth: .infinity, minHeight: 120).id(next).onAppear(perform: more)
+                } else if blocks.isEmpty, !list.feed.isEmpty {
+                    Text("There are only Shorts here, and they are hidden.")
+                        .font(.google(30))
+                        .foregroundStyle(palette[.onSurfaceVariant])
+                        .frame(maxWidth: .infinity, minHeight: 260)
                 }
             }
             .padding(.bottom, 60)
@@ -122,15 +144,14 @@ struct HomePage: View {
     @State private var store = HomeStore.shared
     @State private var account = Account.shared
     @State private var places = Places.shared
+    @State private var watching = Watching.shared
     @Environment(\.palette) private var palette
-
-    private static var loaded = Date.distantPast
 
     /// Yesterday's recommendations are of no use.
     static func refreshIfOld() {
-        guard loaded != .distantPast, -loaded.timeIntervalSinceNow > 3600, !Cinema.shared.isOpen else { return }
-        loaded = Date()
-        HomeStore.shared.load(keeps: true)
+        let store = HomeStore.shared
+        guard store.asked != .distantPast, -store.asked.timeIntervalSinceNow > 3600, !Cinema.shared.isOpen else { return }
+        store.load(keeps: true)
         Places.shared.askYouTube()
     }
 
@@ -143,7 +164,7 @@ struct HomePage: View {
                 if !account.isSignedIn { Button("Sign in") { Stage.shared.isSigningIn = true }.buttonStyle(Pill(isOn: true)) }
             }
             .focusSection()
-            let unfinished = places.unfinished
+            let unfinished = places.unfinished.filter { !watching.hidesShorts || $0.kind != .short }
             if !unfinished.isEmpty {
                 VStack(alignment: .leading, spacing: 28) {
                     Heading(words: "Continue watching")
@@ -158,7 +179,6 @@ struct HomePage: View {
         .task {
             store.begin()
             places.askYouTube()
-            Self.loaded = Date()
         }
         .onChange(of: account.isSignedIn) {
             store.open(nil)
@@ -192,25 +212,41 @@ struct SearchPage: View {
         FeedPage(list: list, retry: { search(asked) }, more: { list.more(kind: "searchmore") }) {
             let proposals = words.isEmpty ? recent : suggestions
             if !proposals.isEmpty {
-                Pills { ForEach(proposals, id: \.self) { proposal in Button(proposal) { words = proposal }.buttonStyle(Pill()) } }
+                Pills {
+                    ForEach(proposals, id: \.self) { proposal in
+                        Button(proposal) {
+                            // They stay, or the chosen button would go away.
+                            suggestions = proposals
+                            words = proposal
+                            search(proposal)
+                        }
+                        .buttonStyle(Pill())
+                    }
+                }
             }
         }
         .searchable(text: $words, prompt: "Search YouTube")
         .onSubmit(of: .search) { search(words) }
         .task(id: words) {
             guard !words.isEmpty else {
-                (suggestions, asked, list.feed) = ([], "", Feed())
-                return
+                (suggestions, asked) = ([], "")
+                return list.clear()
             }
             // Wait for a short pause between two letters.
             try? await Task.sleep(for: .milliseconds(350))
             guard !Task.isCancelled else { return }
-            suggestions = await YouTube.shared.suggestions(for: words)
+            let words = words
+            // Slow suggestions must not hold up the search.
+            async let new = YouTube.shared.suggestions(for: words)
             try? await Task.sleep(for: .milliseconds(350))
-            if !Task.isCancelled { search(words) }
+            guard !Task.isCancelled else { return }
+            search(words)
+            let found = await new
+            if !Task.isCancelled, !found.isEmpty { suggestions = found }
         }
         // Only what someone found something with is worth keeping.
         .onChange(of: Cinema.shared.isOpen) { _, isOpen in if isOpen, Stage.shared.tab == .search { remember(asked) } }
+        .onChange(of: Stage.shared.paths[.search]?.count ?? 0) { old, new in if new > old { remember(asked) } }
     }
 
     private func search(_ query: String) {
@@ -230,46 +266,50 @@ struct SearchPage: View {
 
 /// Subscriptions, history or the channels someone subscribed to.
 struct MinePage: View {
-    var page: String
+    /// What there is to choose from, with the names of the pages in the core.
+    var pages: [(id: String, name: String)]
     var title: String
+    @State private var page: String
     @State private var list = ListModel()
     @State private var account = Account.shared
+    /// What the list shows, and since when. Coming back to a tab must not lose the place.
+    @State private var shown = ""
+    @State private var since = Date.distantPast
+
+    init(title: String, pages: [(id: String, name: String)]) {
+        (self.title, self.pages) = (title, pages)
+        _page = State(initialValue: pages[0].id)
+    }
+
+    private var wish: String { "\(account.round) \(page)" }
 
     var body: some View {
         FeedPage(list: list, retry: { load() }, more: { list.more(kind: "minemore", account: true) }) {
             Heading(words: title)
-            if !account.isSignedIn { SignInCard() }
+            if !account.isSignedIn {
+                SignInCard()
+            } else if pages.count > 1 {
+                Pills {
+                    ForEach(pages, id: \.id) { one in
+                        Button(one.name) { page = one.id }.buttonStyle(Pill(isOn: page == one.id))
+                    }
+                }
+            }
         }
-        .task(id: account.isSignedIn) { if account.isSignedIn { load(keeps: true) } else { list.feed = Feed() } }
+        .task(id: wish) {
+            guard account.isSignedIn else {
+                shown = ""
+                return list.clear()
+            }
+            let isSame = wish == shown
+            guard !isSame || list.feed.isEmpty || -since.timeIntervalSinceNow > 3600 else { return }
+            load(keeps: isSame)
+        }
     }
 
     private func load(keeps: Bool = false) {
+        (shown, since) = (wish, Date())
         list.load(keeps: keeps) { [page] in try await YouTube.shared.mine(page, key: Account.shared.key()) }
-    }
-}
-
-struct LibraryPage: View {
-    @State private var page = "history"
-    @State private var account = Account.shared
-    @State private var list = ListModel()
-
-    var body: some View {
-        FeedPage(list: list, retry: { load() }, more: { list.more(kind: "minemore", account: true) }) {
-            Heading(words: "Library")
-            if account.isSignedIn {
-                Pills {
-                    Button("History") { page = "history" }.buttonStyle(Pill(isOn: page == "history"))
-                    Button("Subscribed channels") { page = "channels" }.buttonStyle(Pill(isOn: page == "channels"))
-                }
-            } else {
-                SignInCard()
-            }
-        }
-        .task(id: "\(account.isSignedIn) \(page)") { if account.isSignedIn { load() } else { list.feed = Feed() } }
-    }
-
-    private func load() {
-        list.load { [page] in try await YouTube.shared.mine(page, key: Account.shared.key()) }
     }
 }
 

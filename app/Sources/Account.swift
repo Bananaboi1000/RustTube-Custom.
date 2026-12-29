@@ -21,6 +21,8 @@ final class Account {
 
     private(set) var state: State
     var isSignedIn: Bool { state == .signedIn }
+    /// Grows when an account comes or goes: the next one can be another.
+    private(set) var round = 0
 
     /// Videos count for the recommendations and appear in the account's history,
     /// as in YouTube's own app.
@@ -93,6 +95,7 @@ final class Account {
             case .ready:
                 guard let access = key.access, let refresh = key.refresh else { throw Problem.unreadable }
                 keep(Saved(app: app, refresh: refresh, access: access, until: Self.end(of: key)))
+                round += 1
                 withAnimation(Motion.spatial) { state = .signedIn }
                 return
             }
@@ -118,6 +121,7 @@ final class Account {
         HomeStore.forgetSaved()
         Places.shared.forgetAccount()
         Task { await Pictures.shared.forget() }
+        round += 1
         withAnimation(Motion.spatial) { state = .signedOut }
     }
 
