@@ -30,15 +30,19 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 
 private struct Themed: ViewModifier {
     @State private var theme = ThemeStore.shared
+    @State private var model = PlayerModel.shared
     @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
         let isDark = theme.mode == .system ? scheme == .dark : theme.mode == .dark
         let palette = isDark ? theme.dark : theme.light
+        // The clock is above a black video then, so its letters have to be bright.
+        // Left to itself, iOS sees to that on its own.
+        let isBright = theme.mode == .light && model.item != nil && model.isOpen
         content
             .environment(\.palette, palette)
             .tint(palette[.primary])
-            .preferredColorScheme(theme.mode == .system ? nil : theme.mode == .dark ? .dark : .light)
+            .preferredColorScheme(theme.mode == .system ? nil : theme.mode == .dark || isBright ? .dark : .light)
     }
 }
 

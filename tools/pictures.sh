@@ -25,7 +25,8 @@ picture() {
   xcrun simctl io "$phone" screenshot "$out/$name.png" 2> /dev/null
 }
 
-picture home-dark 14 -mode dark
+# The very first start takes long on a new simulator
+picture home-dark 30 -mode dark
 picture home-light 8 -mode light -color green
 picture search 6 -mode dark -tab search
 picture subscriptions 5 -mode dark -tab subscriptions
