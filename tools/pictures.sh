@@ -30,6 +30,7 @@ picture home-dark 30 -mode dark
 picture home-light 8 -mode light -color green
 picture search 6 -mode dark -tab search
 picture subscriptions 5 -mode dark -tab subscriptions
+picture shorts 12 -mode dark -shortsTab YES -tab shorts
 picture you 4 -mode dark -tab you
 picture look 5 -mode dark -tab you -page look -color violet
 picture watching 4 -mode dark -tab you -page watching

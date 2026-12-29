@@ -9,12 +9,13 @@ final class Router {
     static let shared = Router()
 
     enum Tab: String, CaseIterable {
-        case home, search, subscriptions, you
+        case home, shorts, search, subscriptions, you
 
         var name: String { rawValue.capitalized }
         var icon: String {
             switch self {
             case .home: "house"
+            case .shorts: "bolt"
             case .search: "magnifyingglass"
             case .subscriptions: "play.square.stack"
             case .you: "person.crop.circle"
@@ -34,10 +35,21 @@ final class Router {
         case privacy
         case about
         case extra
+        case shorts
     }
 
     var tab = Tab.home
     var paths: [Tab: [Place]] = [:]
+
+    /// Shorts have a tab only for people who want one.
+    var hasShorts = UserDefaults.standard.bool(forKey: "shortsTab") {
+        didSet {
+            UserDefaults.standard.set(hasShorts, forKey: "shortsTab")
+            if !hasShorts, tab == .shorts { tab = .home }
+        }
+    }
+
+    var tabs: [Tab] { Tab.allCases.filter { $0 != .shorts || hasShorts } }
 
     func show(_ place: Place) {
         Smooth.shared.keep()

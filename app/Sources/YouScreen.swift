@@ -172,6 +172,7 @@ struct Explained: View {
 struct LookPage: View {
     @State private var theme = ThemeStore.shared
     @State private var hue = 0.5
+    @State private var router = Router.shared
     @AppStorage("hidesShorts") private var hidesShorts = false
     @Environment(\.palette) private var palette
     @Environment(\.colorScheme) private var scheme
@@ -193,7 +194,10 @@ struct LookPage: View {
             Rows(title: "Animation") {
                 segments([(.expressive, "Expressive"), (.calm, "Calm"), (.off, "Off")], $theme.movement)
             }
-            Rows(title: "Lists") {
+            Rows(title: "Shorts") {
+                Toggle(isOn: $router.hasShorts) { Explained(name: "Shorts tab", words: "Adds Shorts to the dock, to swipe through one after the other.") }
+                    .toggleStyle(MaterialSwitch())
+                    .row(palette)
                 Toggle(isOn: $hidesShorts) { Explained(name: "Hide Shorts", words: "Leaves them out of every list.") }
                     .toggleStyle(MaterialSwitch())
                     .row(palette)

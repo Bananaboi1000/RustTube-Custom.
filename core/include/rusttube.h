@@ -15,6 +15,7 @@ void rt_free(RTBytes bytes);
 RTBytes rt_request(const uint8_t *_Nullable data, size_t len);
 RTBytes rt_feed(const uint8_t *_Nullable data, size_t len);
 RTBytes rt_mine(const uint8_t *_Nullable data, size_t len);
+RTBytes rt_shorts(const uint8_t *_Nullable data, size_t len);
 RTBytes rt_script(const uint8_t *_Nullable data, size_t len);
 RTBytes rt_app(const uint8_t *_Nullable data, size_t len);
 RTBytes rt_code(const uint8_t *_Nullable data, size_t len);

@@ -724,6 +724,29 @@ final class PlayerModel: NSObject {
     }
 }
 
+/// A video ready for Apple's player, for whoever only wants to play it.
+@MainActor
+final class Opened {
+    let item: AVPlayerItem
+    /// The player doesn't keep it, so this has to.
+    private let playlists: Playlists
+
+    init?(_ loaded: Loaded) {
+        let video = loaded.player
+        let options = [AVURLAssetHTTPUserAgentKey: YouTube.agent]
+        playlists = Playlists(loaded)
+        if !video.live, !video.video.isEmpty, video.audio != nil {
+            let asset = AVURLAsset(url: URL(string: "rusttube://stream/master.m3u8")!, options: options)
+            asset.resourceLoader.setDelegate(playlists, queue: .global(qos: .userInitiated))
+            item = AVPlayerItem(asset: asset)
+        } else if let url = (video.hls ?? video.simple).flatMap({ URL(string: $0) }) {
+            item = AVPlayerItem(asset: AVURLAsset(url: url, options: options))
+        } else {
+            return nil
+        }
+    }
+}
+
 final class PlayerSurface: UIView {
     override class var layerClass: AnyClass { AVPlayerLayer.self }
     var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }

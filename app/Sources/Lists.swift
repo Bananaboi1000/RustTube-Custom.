@@ -6,7 +6,10 @@ import SwiftUI
 @MainActor
 private func open(_ item: Item) {
     switch item.kind {
-    case .video, .short: PlayerModel.shared.open(item)
+    case .video: PlayerModel.shared.open(item)
+    case .short:
+        ShortsModel.shared.begin(with: item)
+        Router.shared.show(.shorts)
     case .playlist: Router.shared.show(.playlist(item))
     case .channel: Router.shared.show(.channel(item.channel ?? Channel(name: item.title, id: item.id, avatar: item.thumbnail, verified: false)))
     }

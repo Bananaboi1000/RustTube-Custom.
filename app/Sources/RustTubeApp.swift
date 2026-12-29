@@ -36,6 +36,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 private struct Themed: ViewModifier {
     @State private var theme = ThemeStore.shared
     @State private var model = PlayerModel.shared
+    @State private var router = Router.shared
     @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
@@ -43,7 +44,7 @@ private struct Themed: ViewModifier {
         let palette = isDark ? theme.dark : theme.light
         // The clock is above a black video then, so its letters have to be bright.
         // Left to itself, iOS sees to that on its own.
-        let isBright = theme.mode == .light && model.item != nil && model.isOpen
+        let isBright = theme.mode == .light && (model.item != nil && model.isOpen || router.tab == .shorts || router.paths[router.tab]?.last == .shorts)
         content
             .environment(\.palette, palette)
             .tint(palette[.primary])
@@ -141,6 +142,7 @@ private struct TabPage: View {
     private var start: some View {
         switch tab {
         case .home: HomeScreen()
+        case .shorts: ShortsScreen(tab: tab)
         case .search: SearchScreen()
         case .subscriptions: MineScreen(page: "subscriptions", title: "Subscriptions")
         case .you: YouScreen()
@@ -159,6 +161,7 @@ private struct TabPage: View {
         case .privacy: PrivacyPage()
         case .about: AboutPage()
         case .extra: ExtraPage()
+        case .shorts: ShortsScreen(tab: tab, isPushed: true)
         }
     }
 }
@@ -170,7 +173,7 @@ private struct Dock: View {
     @GestureState private var finger: CGFloat?
     @Environment(\.palette) private var palette
 
-    private let tabs = Router.Tab.allCases
+    private var tabs: [Router.Tab] { router.tabs }
 
     var body: some View {
         GeometryReader { area in
@@ -199,6 +202,7 @@ private struct Dock: View {
             )
             .animation(Motion.spatialFast, value: finger)
             .animation(Motion.spatial, value: place)
+            .animation(Motion.spatial, value: tabs)
             .sensoryFeedback(.selection, trigger: place)
         }
         .background {
@@ -230,7 +234,7 @@ private struct Dock: View {
                     .font(.google(11, .bold, like: .caption))
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
-                    .padding(.horizontal, 8)
+                    .padding(.horizontal, 4)
                     .transition(.scale(scale: 0.6).combined(with: .opacity))
             }
         }

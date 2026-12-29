@@ -17,6 +17,13 @@ final class Watching {
             if !goesOn { Places.shared.forget() }
         }
     }
+    /// Full screen follows how the phone is held.
+    var turnsAlong: Bool {
+        didSet {
+            save(turnsAlong, "turnsAlong")
+            Turning.follow(PlayerModel.shared.item != nil && PlayerModel.shared.isOpen)
+        }
+    }
     var usualSpeed: Double { didSet { save(usualSpeed, "usualSpeed") } }
     /// The tallest picture on Wi-Fi and on mobile data, 0 for automatic.
     var wifiHeight: Int { didSet { save(wifiHeight, "wifiHeight") } }
@@ -27,10 +34,11 @@ final class Watching {
 
     private init() {
         let saved = UserDefaults.standard
-        saved.register(defaults: ["showsDislikes": true, "autoplays": true, "goesOn": true, "usualSpeed": 1.0])
+        saved.register(defaults: ["showsDislikes": true, "autoplays": true, "goesOn": true, "turnsAlong": true, "usualSpeed": 1.0])
         showsDislikes = saved.bool(forKey: "showsDislikes")
         autoplays = saved.bool(forKey: "autoplays")
         goesOn = saved.bool(forKey: "goesOn")
+        turnsAlong = saved.bool(forKey: "turnsAlong")
         usualSpeed = saved.double(forKey: "usualSpeed")
         wifiHeight = saved.integer(forKey: "wifiHeight")
         mobileHeight = saved.integer(forKey: "mobileHeight")
@@ -208,6 +216,7 @@ struct WatchingPage: View {
             Rows(title: "Playing") {
                 toggle("Autoplay", "The next video starts by itself.", $watching.autoplays)
                 toggle("Go on where you stopped", "Also after watching in YouTube's own app, with your account. Turning it off forgets all places on this iPhone.", $watching.goesOn)
+                toggle("Full screen when you turn the phone", "Also with the iPhone's rotation lock on.", $watching.turnsAlong)
                 toggle("Dislikes", "From Return YouTube Dislike, which gets to know the video.", $watching.showsDislikes)
             }
             Rows(title: "Usual quality and speed") {

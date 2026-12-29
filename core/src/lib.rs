@@ -127,6 +127,9 @@ functions! {
     /// The same for the pages of an account, as one list for a phone.
     rt_mine(input) { to(&feed::flat(feed::feed(&json::read(input)?))) }
 
+    /// The reply to [`request::Ask::Shorts`] in, [`feed::Feed`] out.
+    rt_shorts(input) { to(&feed::sequence(&json::read(input)?)) }
+
     /// YouTube's page for televisions in, the address of its script out, as text.
     rt_script(input) {
         account::script_address(&String::from_utf8_lossy(input)).map(String::into_bytes)

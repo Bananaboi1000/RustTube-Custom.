@@ -42,6 +42,12 @@ pub enum Ask {
     },
     /// The front page, for [`crate::account::stamp`] and [`visitor`].
     Front,
+    /// Shorts to swipe through: the next part, those after a video, or a first one.
+    /// With an account they are the person's own.
+    Shorts {
+        token: Option<String>,
+        video: Option<String>,
+    },
 
     // From here on only with an account
     /// Recommendations, subscriptions, history or playlists.
@@ -212,6 +218,23 @@ pub fn request(ask: &Ask, place: &Place, key: Option<&str>) -> Option<Request> {
             Some(request)
         }
         Ask::Front => Some(page("https://www.youtube.com/", DESKTOP)),
+        Ask::Shorts { token, video } => {
+            let start = match (token, video) {
+                (Some(token), _) => token.clone(),
+                // YouTube's own way to write "after this video"
+                (None, Some(video)) if is_video_id(video) => {
+                    base64(&[&[0x0A, video.len() as u8], video.as_bytes()].concat())
+                }
+                (None, Some(_)) => return None,
+                (None, None) => base64(&[0x10, 0x01]),
+            };
+            let extra = json!({ "sequenceParams": start });
+            if key.is_some() {
+                mine("reel/reel_watch_sequence", extra)
+            } else {
+                web("reel/reel_watch_sequence", extra)
+            }
+        }
 
         Ask::Mine { page } => {
             let id = match page {
@@ -350,6 +373,26 @@ fn google(path: &str, body: Value) -> Option<Request> {
         headers: BTreeMap::from([("Content-Type", "application/json".to_owned())]),
         body: Some(body.to_string()),
     })
+}
+
+fn base64(bytes: &[u8]) -> String {
+    const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for part in bytes.chunks(3) {
+        let all = part
+            .iter()
+            .chain(&[0, 0])
+            .take(3)
+            .fold(0usize, |all, b| all << 8 | usize::from(*b));
+        for place in 0..4 {
+            if place <= part.len() {
+                out.push(char::from(LETTERS[all >> (18 - 6 * place) & 63]));
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
 }
 
 /// Makes text safe inside an address.
@@ -493,6 +536,18 @@ mod tests {
         let page = br#"x"VISITOR_DATA":"Cgt%3D"y"#;
         assert_eq!(visitor(page).as_deref(), Some("Cgt%3D"));
         assert_eq!(visitor(b"nothing"), None);
+    }
+
+    #[test]
+    fn shorts_go_on_from_a_video() {
+        assert_eq!(base64(b"any carnal pleas"), "YW55IGNhcm5hbCBwbGVhcw==");
+        let first = ask(r#"{"ask":"shorts"}"#, None).unwrap();
+        assert!(first.url.contains("/reel/reel_watch_sequence?"));
+        assert!(first.body.unwrap().contains(r#""sequenceParams":"EAE=""#));
+        let after = ask(r#"{"ask":"shorts","video":"jNQXAC9IVRw"}"#, Some("k")).unwrap();
+        assert_eq!(after.headers["Authorization"], "Bearer k");
+        assert!(after.body.unwrap().contains("CgtqTlFYQUM5SVZSdw=="));
+        assert!(ask(r#"{"ask":"shorts","video":"no"}"#, None).is_none());
     }
 
     #[test]

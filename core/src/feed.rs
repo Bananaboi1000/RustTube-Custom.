@@ -446,21 +446,34 @@ fn tile(v: &Json) -> Option<Item> {
         .find("lineItemRenderer")
         .and_then(|i| i.find("thumbnails"))
         .and_then(|t| picture(t.list()));
+    let title = about.words_at("title")?;
+    let thumbnail = head
+        .and_then(|h| picture(h.list_at("thumbnail/thumbnails")))
+        .or_else(|| picture(v.find("thumbnails")?.list()));
+    // A channel is its own channel: without this its picture had no place to go.
+    let itself = (kind == Kind::Channel).then(|| Channel {
+        name: title.clone(),
+        id: Some(id.to_owned()),
+        avatar: thumbnail.clone(),
+        verified: false,
+    });
     Some(Item {
         kind: if style == "SHORTS" { Kind::Short } else { kind },
         id: id.to_owned(),
-        title: about.words_at("title")?,
-        thumbnail: head.and_then(|h| picture(h.list_at("thumbnail/thumbnails"))),
-        channel: lines
-            .first()
-            .and_then(|l| l.first())
-            .filter(|_| kind != Kind::Channel)
-            .map(|name| Channel {
-                name: name.clone(),
-                id: v.get("onSelectCommand").and_then(channel_id),
-                avatar: picture_of_channel,
-                verified: false,
-            }),
+        title,
+        thumbnail,
+        channel: itself.or_else(|| {
+            lines
+                .first()
+                .and_then(|l| l.first())
+                .filter(|_| kind != Kind::Channel)
+                .map(|name| Channel {
+                    name: name.clone(),
+                    id: v.get("onSelectCommand").and_then(channel_id),
+                    avatar: picture_of_channel,
+                    verified: false,
+                })
+        }),
         views: details.next(),
         age: details.next(),
         length: overlay
@@ -549,6 +562,46 @@ fn playlist(v: &Json) -> Option<Item> {
         live: false,
         watched: None,
     })
+}
+
+/// The Shorts that follow each other in YouTube's own app. They come without titles,
+/// the page of each one knows them.
+pub fn sequence(reply: &Json) -> Feed {
+    let items: Vec<Item> = reply
+        .list_at("entries")
+        .iter()
+        .filter_map(|entry| {
+            let endpoint = entry.at("command/reelWatchEndpoint")?;
+            // Only this tells an ad from a short.
+            if endpoint.get("adClientParams").is_some() {
+                return None;
+            }
+            let id = endpoint.text_at("videoId").filter(|id| is_video_id(id))?;
+            Some(Item {
+                kind: Kind::Short,
+                id: id.to_owned(),
+                title: String::new(),
+                thumbnail: picture(endpoint.list_at("thumbnail/thumbnails")),
+                channel: None,
+                views: None,
+                age: None,
+                length: None,
+                live: false,
+                watched: None,
+            })
+        })
+        .collect();
+    let more = reply
+        .text_at("continuation")
+        .or_else(|| reply.text_at("continuationEndpoint/continuationCommand/token"));
+    Feed {
+        blocks: vec![Block {
+            title: None,
+            layout: Layout::List,
+            items,
+        }],
+        more: more.map(str::to_owned),
+    }
 }
 
 /// Televisions get rows to go through sideways. On a phone everything goes into

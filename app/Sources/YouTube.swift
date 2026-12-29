@@ -202,6 +202,12 @@ actor YouTube {
 
     func mine(_ page: String, key: String) async throws -> Feed { try await feed(Ask(ask: "mine", page: page, key: key)) }
 
+    func shorts(_ token: String?, after video: String?, key: String?) async throws -> Feed {
+        let reply = try await send(Ask(ask: "shorts", token: token, video: video, key: key))
+        guard let feed: Feed = Core.value(rt_shorts, reply) else { throw Problem.unreadable }
+        return feed
+    }
+
     private func feed(_ ask: Ask) async throws -> Feed {
         let reply = try await send(ask)
         if ask.key == nil, visitor == nil { visitor = Core.text(rt_visitor, reply) }

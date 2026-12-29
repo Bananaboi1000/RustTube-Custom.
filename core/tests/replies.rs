@@ -377,3 +377,25 @@ fn the_first_playlist_starts_with_a_small_picture_and_keeps_to_the_limit() {
     let tiny = hls::master(&player, Some(100)).unwrap();
     assert!(tiny.contains("136.m3u8"));
 }
+
+#[test]
+fn a_subscribed_channel_has_its_picture() {
+    let feed = list(&tile("UCsomeone", "CHANNEL"));
+    let channel = feed.blocks[0].items[0].channel.as_ref().unwrap();
+    assert_eq!(channel.name, "Mine");
+    assert_eq!(channel.id.as_deref(), Some("UCsomeone"));
+    assert_eq!(channel.avatar.as_deref(), Some("https://i.ytimg.com/t.jpg"));
+}
+
+#[test]
+fn shorts_follow_each_other_without_ads() {
+    let entry = |id: &str| json!({ "command": { "reelWatchEndpoint": { "videoId": id } } });
+    let mut ad = entry("bbbbbbbbbbb");
+    ad["command"]["reelWatchEndpoint"]["adClientParams"] = json!({ "isAd": true });
+    let reply = json!({ "entries": [entry("aaaaaaaaaaa"), ad, entry("ccccccccccc")], "continuation": "NEXT" });
+    let feed = rusttube_core::feed::sequence(
+        &rusttube_core::json::read(reply.to_string().as_bytes()).unwrap(),
+    );
+    assert_eq!(ids(&feed), ["aaaaaaaaaaa", "ccccccccccc"]);
+    assert_eq!(feed.more.as_deref(), Some("NEXT"));
+}

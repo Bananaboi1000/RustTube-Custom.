@@ -2,6 +2,7 @@
 // a small player above the bar at the bottom and keeps playing.
 
 import AVFoundation
+import CoreMotion
 import MediaPlayer
 import SwiftUI
 
@@ -90,9 +91,13 @@ struct WatchScreen: View {
         .onChange(of: model.isOpen, initial: true) {
             Smooth.shared.keep()
             Turning.askAgain()
+            Turning.follow(model.isOpen)
         }
         .onChange(of: model.isOpen) { _, open in withAnimation(Motion.spatial) { openness = open ? 1 : 0 } }
-        .onDisappear { Turning.askAgain() }
+        .onDisappear {
+            Turning.askAgain()
+            Turning.follow(false)
+        }
         .statusBarHidden(isWide && openness == 1)
         .persistentSystemOverlays(isWide && openness == 1 ? .hidden : .automatic)
     }
@@ -141,6 +146,31 @@ struct WatchScreen: View {
 @MainActor
 enum Turning {
     private static var scene: UIWindowScene? { UIApplication.shared.connectedScenes.first as? UIWindowScene }
+
+    private static let motion = CMMotionManager()
+    /// How the phone was held last.
+    private static var held: UIInterfaceOrientationMask?
+
+    /// Turns along with the phone while a video is open. iOS does that too, but not with
+    /// the rotation lock on.
+    static func follow(_ on: Bool) {
+        motion.stopDeviceMotionUpdates()
+        held = nil
+        guard on, Watching.shared.turnsAlong, UIDevice.current.userInterfaceIdiom == .phone, motion.isDeviceMotionAvailable else { return }
+        motion.deviceMotionUpdateInterval = 0.2
+        motion.startDeviceMotionUpdates(to: .main) { data, _ in
+            guard let gravity = data?.gravity else { return }
+            MainActor.assumeIsolated {
+                // Clearly one way. In between, or flat on a table, everything stays.
+                let way: UIInterfaceOrientationMask
+                if gravity.x < -0.8 { way = .landscapeRight } else if gravity.x > 0.8 { way = .landscapeLeft } else if gravity.y < -0.8 { way = .portrait } else { return }
+                defer { held = way }
+                // Only a turn counts, so the full screen button keeps its word.
+                guard let held, held != way, UIApplication.shared.applicationState == .active else { return }
+                to(way)
+            }
+        }
+    }
 
     /// iOS remembers which ways are allowed. With a video open there are more.
     static func askAgain() {
