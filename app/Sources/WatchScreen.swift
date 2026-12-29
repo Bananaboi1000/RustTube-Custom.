@@ -262,7 +262,11 @@ private struct Controls: View {
                 side(isForward: false)
                 side(isForward: true)
             }
-            if isShown || model.problem != nil { shown.transition(.opacity) }
+            // Only made invisible: an open menu would close together with its button.
+            shown
+                .opacity(isVisible ? 1 : 0)
+                .allowsHitTesting(isVisible)
+                .accessibilityHidden(!isVisible)
             if model.isWaiting, model.problem == nil { Loader(size: 60).allowsHitTesting(false) }
             if let jump { ring(jump) }
             if let line = model.line { caption(line) }
@@ -278,6 +282,8 @@ private struct Controls: View {
         .onChange(of: isHolding) { model.hold(isHolding) }
         .onChange(of: model.isPlaying) { hideLater() }
     }
+
+    private var isVisible: Bool { isShown || model.problem != nil }
 
     /// Half of the picture. One tap shows the controls, two jump ten seconds.
     private func side(isForward: Bool) -> some View {
@@ -429,7 +435,8 @@ private struct Controls: View {
             if !model.isLive {
                 WavyBar(
                     value: model.length > 0 ? min(model.seconds / model.length, 1) : 0,
-                    isPlaying: model.isPlaying && !model.isWaiting,
+                    // No waves nobody sees
+                    isPlaying: model.isPlaying && !model.isWaiting && isVisible,
                     marks: marks,
                     gaps: gaps,
                     seek: { model.seek(to: $0 * model.length) },
