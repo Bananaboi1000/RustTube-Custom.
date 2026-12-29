@@ -388,7 +388,7 @@ final class PlayerModel: NSObject {
         surface.playerLayer.publisher(for: \.isReadyForDisplay).receive(on: RunLoop.main).sink { [weak self] isReady in
             guard let self, isReady != hasPicture else { return }
             if isReady { note("shows the first picture") }
-            withAnimation(Motion.effect) { hasPicture = isReady }
+            withAnimation(Motion.effect) { self.hasPicture = isReady }
         }.store(in: &watching)
 
         let center = NotificationCenter.default
