@@ -5,6 +5,31 @@ import SwiftUI
 
 // MARK: Pressing
 
+/// Asks the screen for 120 pictures a second while something moves. Left to itself, iOS
+/// often stays at 60 or 80. It lets go afterwards, to save the battery.
+@MainActor
+final class Smooth: NSObject {
+    static let shared = Smooth()
+
+    private var link: CADisplayLink?
+    private var until = 0.0
+
+    func keep(for seconds: Double = 0.9) {
+        until = CACurrentMediaTime() + seconds
+        guard link == nil, UIScreen.main.maximumFramesPerSecond > 60 else { return }
+        let new = CADisplayLink(target: self, selector: #selector(check))
+        new.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
+        new.add(to: .main, forMode: .common)
+        link = new
+    }
+
+    @objc private func check() {
+        guard CACurrentMediaTime() > until else { return }
+        link?.invalidate()
+        link = nil
+    }
+}
+
 /// Lists and pictures give way a little. `touched` runs the moment a finger
 /// comes down, before it is known to be a tap.
 struct Soft: ButtonStyle {
@@ -16,7 +41,10 @@ struct Soft: ButtonStyle {
             .contentShape(Rectangle())
             .scaleEffect(configuration.isPressed && !Motion.isOff ? scale : 1)
             .animation(Motion.spatialFast, value: configuration.isPressed)
-            .onChange(of: configuration.isPressed) { _, pressed in if pressed { touched() } }
+            .onChange(of: configuration.isPressed) { _, pressed in
+                Smooth.shared.keep()
+                if pressed { touched() }
+            }
     }
 }
 

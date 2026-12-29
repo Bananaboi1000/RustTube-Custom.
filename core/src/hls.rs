@@ -11,6 +11,9 @@ use std::fmt::Write;
 /// Addresses that start with this are answered inside the app.
 pub const SCHEME: &str = "rusttube";
 
+/// Little to load for the first picture, and still good to look at.
+const START: u64 = 480;
+
 /// The list of qualities. `tallest` keeps out what is larger than wanted.
 pub fn master(player: &Player, tallest: Option<u64>) -> Option<String> {
     let sound = player.audio.as_ref()?;
@@ -19,8 +22,11 @@ pub fn master(player: &Player, tallest: Option<u64>) -> Option<String> {
     if videos.is_empty() {
         videos.extend(player.video.last());
     }
-    // The player starts with the first one. 720p is sharp enough and quick.
-    if let Some(first) = videos.iter().position(|s| s.height <= 720) {
+    // The player starts with the first one, and gets sharper by itself. The app loads
+    // the index of the same one early, see `first` in YouTube.swift.
+    // Without one that small it is the smallest there is.
+    let first = videos.iter().position(|s| s.height <= START);
+    if let Some(first) = first.or(videos.len().checked_sub(1)) {
         let stream = videos.remove(first);
         videos.insert(0, stream);
     }

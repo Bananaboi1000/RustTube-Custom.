@@ -38,10 +38,14 @@ final class Router {
     var tab = Tab.home
     var paths: [Tab: [Place]] = [:]
 
-    func show(_ place: Place) { paths[tab, default: []].append(place) }
+    func show(_ place: Place) {
+        Smooth.shared.keep()
+        paths[tab, default: []].append(place)
+    }
 
     /// A second tap on a tab goes back to its start.
     func open(_ tab: Tab) {
+        Smooth.shared.keep()
         if self.tab == tab { paths[tab] = [] } else { self.tab = tab }
     }
 }

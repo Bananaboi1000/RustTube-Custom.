@@ -147,7 +147,32 @@ actor YouTube {
         return try await load(request, anyStatus: true)
     }
 
-    /// Part of a file, for a stream's table of contents.
+    private var indexes: [String: Task<Data, Error>] = [:]
+
+    /// A stream's table of contents. Asked for as soon as the video is known, so that
+    /// it is there when the player wants it.
+    func index(of stream: Stream) async throws -> Data { try await indexTask(stream).value }
+
+    private func indexTask(_ stream: Stream) -> Task<Data, Error> {
+        if let task = indexes[stream.url] { return task }
+        let task = Task {
+            guard stream.index.count == 2 else { throw Problem.unreadable }
+            do {
+                return try await bytes(of: stream.url, from: stream.index[0], to: stream.index[1])
+            } catch {
+                indexes[stream.url] = nil
+                throw error
+            }
+        }
+        if indexes.count > 40 { indexes = [:] }
+        indexes[stream.url] = task
+        return task
+    }
+
+    /// The one the player starts with, see `START` in core/src/hls.rs.
+    private func first(of player: Player) -> Stream? { player.video.first { $0.height <= 480 } ?? player.video.last }
+
+    /// Part of a file.
     func bytes(of address: String, from first: Int, to last: Int) async throws -> Data {
         guard let url = URL(string: address) else { throw Problem.unreadable }
         var request = URLRequest(url: url)
@@ -260,6 +285,10 @@ actor YouTube {
                 throw Problem.unreadable
             }
             if let problem = player.problem { throw Problem.youtube(problem) }
+            if !player.live {
+                if let video = first(of: player) { _ = indexTask(video) }
+                if let sound = player.audio { _ = indexTask(sound) }
+            }
             return Loaded(player: player, reply: reply)
         }
         players = players.filter { $0.value.isFresh }

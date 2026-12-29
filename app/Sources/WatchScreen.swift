@@ -48,6 +48,8 @@ struct WatchScreen: View {
 
             ZStack {
                 Color.black
+                // Known already, so there is something to see at once.
+                if !model.hasPicture, let picture = model.item?.thumbnail { Picture(address: picture, width: size.width - 32) }
                 PlayerPicture()
                 if openness == 1 {
                     // A video is dark in light mode, too, so it always gets the bright colors.
@@ -85,7 +87,10 @@ struct WatchScreen: View {
                 openness = model.isOpen ? 1 : 0
             }
         }
-        .onChange(of: model.isOpen, initial: true) { Turning.askAgain() }
+        .onChange(of: model.isOpen, initial: true) {
+            Smooth.shared.keep()
+            Turning.askAgain()
+        }
         .onChange(of: model.isOpen) { _, open in withAnimation(Motion.spatial) { openness = open ? 1 : 0 } }
         .onDisappear { Turning.askAgain() }
         .statusBarHidden(isWide && openness == 1)
@@ -102,6 +107,7 @@ struct WatchScreen: View {
     private func between(_ closed: CGFloat, _ open: CGFloat) -> CGFloat { closed + (open - closed) * openness }
 
     private func set(_ open: Bool) {
+        Smooth.shared.keep()
         if !open, isWide { Turning.to(.portrait) }
         model.isOpen = open
         withAnimation(Motion.spatial) { openness = open ? 1 : 0 }
@@ -112,8 +118,12 @@ struct WatchScreen: View {
         DragGesture(minimumDistance: 12, coordinateSpace: .global)
             .onChanged { touch in
                 guard !isWide else { return }
+                Smooth.shared.keep()
                 let way = touch.translation.height / (size.height * 0.75)
-                openness = min(max((model.isOpen ? 1 : 0) - way, 0), 1)
+                // Lets the animation at the end go on with the speed of the finger
+                var move = Transaction()
+                move.tracksVelocity = true
+                withTransaction(move) { openness = min(max((model.isOpen ? 1 : 0) - way, 0), 1) }
             }
             .onEnded { touch in
                 if isWide {
@@ -294,6 +304,7 @@ private struct Controls: View {
     @State private var hiding: Task<Void, Never>?
     @State private var dragged: Double?
     @State private var jump: Jump?
+    @State private var lastTap: Tap?
     @State private var level: Level?
     @State private var levelBefore = 0.0
     /// Goes back by itself, also when iOS interrupts the touch.
@@ -305,6 +316,12 @@ private struct Controls: View {
         var isForward: Bool
         var seconds: Int
         var id = UUID()
+    }
+
+    private struct Tap {
+        var isForward: Bool
+        var time: Date
+        var wasShown: Bool
     }
 
     /// Brightness or volume while a finger changes it.
@@ -375,24 +392,36 @@ private struct Controls: View {
 
     private var isVisible: Bool { isShown || model.problem != nil }
 
+    /// The first tap does something at once. Waiting for a second one would make the
+    /// app feel slow, so a second one takes the first back and jumps instead.
+    private func tap(_ isForward: Bool) {
+        let isSecond = lastTap.map { $0.isForward == isForward && Date().timeIntervalSince($0.time) < 0.32 } ?? false
+        guard isSecond, let last = lastTap else {
+            lastTap = Tap(isForward: isForward, time: Date(), wasShown: isShown)
+            withAnimation(Motion.effect) { isShown.toggle() }
+            hideLater()
+            return
+        }
+        lastTap = Tap(isForward: isForward, time: Date(), wasShown: last.wasShown)
+        let before = jump?.isForward == isForward ? jump?.seconds ?? 0 : 0
+        model.skip(isForward ? 10 : -10)
+        let new = Jump(isForward: isForward, seconds: before + 10)
+        withAnimation(Motion.spatialFast) {
+            jump = new
+            isShown = last.wasShown
+        }
+        hideLater()
+        Task {
+            try? await Task.sleep(for: .seconds(0.7))
+            if jump == new { withAnimation(Motion.effect) { jump = nil } }
+        }
+    }
+
     /// Half of the picture. One tap shows the controls, two jump ten seconds.
     private func side(isForward: Bool) -> some View {
         Color.clear
             .contentShape(Rectangle())
-            .onTapGesture(count: 2) {
-                let before = jump?.isForward == isForward ? jump?.seconds ?? 0 : 0
-                model.skip(isForward ? 10 : -10)
-                let new = Jump(isForward: isForward, seconds: before + 10)
-                withAnimation(Motion.spatialFast) { jump = new }
-                Task {
-                    try? await Task.sleep(for: .seconds(0.7))
-                    if jump == new { withAnimation(Motion.effect) { jump = nil } }
-                }
-            }
-            .onTapGesture {
-                withAnimation(Motion.effect) { isShown.toggle() }
-                hideLater()
-            }
+            .onTapGesture { tap(isForward) }
             .gesture(
                 LongPressGesture(minimumDuration: 0.5)
                     .sequenced(before: DragGesture(minimumDistance: 0))

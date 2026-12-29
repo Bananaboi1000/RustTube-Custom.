@@ -19,6 +19,8 @@ final class PlayerModel: NSObject {
     /// Nothing to see yet, or the internet cannot keep up.
     private(set) var isWaiting = false
     private(set) var hasEnded = false
+    /// The first picture of the video is there.
+    private(set) var hasPicture = false
     private(set) var seconds = 0.0
     private(set) var length = 0.0
     /// What the video comes in, tallest first.
@@ -70,6 +72,9 @@ final class PlayerModel: NSObject {
     /// While it jumps, the player still tells the old time.
     @ObservationIgnored private var isJumping = false
     @ObservationIgnored private var jumps = 0
+    @ObservationIgnored private var opened = Date()
+    /// The next video that is already asked for.
+    @ObservationIgnored private var prepared: String?
 
     /// The ways to play one video, best first. If one fails, the next is tried.
     private enum Way {
@@ -110,6 +115,8 @@ final class PlayerModel: NSObject {
 
     private func start(_ new: Item, isOpen: Bool) {
         leave()
+        Smooth.shared.keep()
+        opened = Date()
         item = new
         queue.removeAll { $0.id == new.id }
         self.isOpen = isOpen
@@ -146,6 +153,7 @@ final class PlayerModel: NSObject {
     }
 
     func close() {
+        Smooth.shared.keep()
         leave()
         item = nil
         isOpen = false
@@ -215,6 +223,7 @@ final class PlayerModel: NSObject {
 
     private func play(_ loaded: Loaded) {
         let video = loaded.player
+        note("knows the video")
         isLive = video.live
         length = video.seconds
         heights = video.video.map(\.height)
@@ -362,9 +371,16 @@ final class PlayerModel: NSObject {
                 let chapter = self.page?.chapters.last { $0.start <= time.seconds + 0.5 }
                 if chapter != self.chapter { self.chapter = chapter }
                 self.jump()
+                self.prepareNext()
                 self.report(isLast: false)
             }
         }
+
+        surface.playerLayer.publisher(for: \.isReadyForDisplay).receive(on: RunLoop.main).sink { [weak self] isReady in
+            guard let self, isReady != hasPicture else { return }
+            if isReady { note("shows the first picture") }
+            withAnimation(Motion.effect) { hasPicture = isReady }
+        }.store(in: &watching)
 
         let center = NotificationCenter.default
         center.publisher(for: UIApplication.didEnterBackgroundNotification).sink { [weak self] _ in
@@ -440,7 +456,7 @@ final class PlayerModel: NSObject {
     /// Tells a simulator what the player does. Not part of the app people get.
     private func note(_ words: @autoclosure () -> String) {
         #if DEBUG
-        FileHandle.standardError.write(Data("[player] \(words())\n".utf8))
+        FileHandle.standardError.write(Data("[player] +\(Int(Date().timeIntervalSince(opened) * 1000)) ms: \(words())\n".utf8))
         #endif
     }
 
@@ -499,6 +515,14 @@ final class PlayerModel: NSObject {
                 if !Task.isCancelled { playNext() }
             }
         }
+    }
+
+    /// Asked for shortly before the end, so that it starts without a wait.
+    private func prepareNext() {
+        guard length > 40, length - seconds < 25, let next, prepared != next.id,
+              !queue.isEmpty || Watching.shared.autoplays, !loops, sleep != .end else { return }
+        prepared = next.id
+        Task { await YouTube.shared.prepare(next.id) }
     }
 
     func playNext() {
@@ -725,8 +749,7 @@ private final class Playlists: NSObject, AVAssetResourceLoaderDelegate, @uncheck
             return Core.call(rt_master, Core.joined(Phone(tallest: limit), loaded.reply))
         }
         let all = loaded.player.video + [loaded.player.audio].compactMap { $0 }
-        guard let stream = all.first(where: { $0.itag == itag }), stream.index.count == 2,
-              let index = try? await YouTube.shared.bytes(of: stream.url, from: stream.index[0], to: stream.index[1])
+        guard let stream = all.first(where: { $0.itag == itag }), let index = try? await YouTube.shared.index(of: stream)
         else { return nil }
         return Core.call(rt_pieces, Core.joined(Phone(itag: itag, reply: loaded.reply.count), loaded.reply, index))
     }

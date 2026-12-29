@@ -351,11 +351,21 @@ fn a_broken_table_of_contents_gives_no_playlist() {
 }
 
 #[test]
-fn the_first_playlist_starts_with_720p_and_keeps_to_the_limit() {
+fn the_first_playlist_starts_with_a_small_picture_and_keeps_to_the_limit() {
     let player = play(&streams(), false);
     let all = hls::master(&player, None).unwrap();
     let place = |itag: u64| all.find(&format!("rusttube://stream/{itag}.m3u8"));
+    // There is no 480p here, so the smallest comes first
     assert!(place(136) < place(137) && place(141).is_some());
+    let mut more = play(&streams(), false);
+    let mut stream = more.video[0].clone();
+    (stream.itag, stream.height) = (135, 480);
+    let mut smaller = stream.clone();
+    (smaller.itag, smaller.height) = (134, 360);
+    more.video.extend([stream, smaller]);
+    let all = hls::master(&more, None).unwrap();
+    let place = |itag: u64| all.find(&format!("rusttube://stream/{itag}.m3u8"));
+    assert!([136, 137, 134].iter().all(|i| place(135) < place(*i)));
     let small = hls::master(&player, Some(720)).unwrap();
     assert!(small.contains("136.m3u8") && !small.contains("137.m3u8"));
     // Better a picture that is too large than none

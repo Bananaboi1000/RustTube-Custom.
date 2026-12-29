@@ -175,7 +175,8 @@ enum Motion {
     }
 
     private static func spring(_ damping: Double, _ stiffness: Double) -> Animation {
-        .interpolatingSpring(mass: 1, stiffness: stiffness, damping: 2 * damping * stiffness.squareRoot())
+        // This kind goes on with the speed things have already, also a finger's.
+        .spring(Spring(mass: 1, stiffness: stiffness, damping: 2 * damping * stiffness.squareRoot()))
     }
 }
 
