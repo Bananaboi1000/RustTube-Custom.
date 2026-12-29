@@ -84,6 +84,7 @@ final class Watching {
 
     /// Only what is wanted is asked for.
     var wantedKinds: [String] { SkipKind.all.map(\.id).filter { skip($0) != .off } }
+    var autoKinds: [String] { SkipKind.all.map(\.id).filter { skip($0) == .auto } }
 
     var usualLimit: Int? {
         let height = isMobile ? mobileHeight : wifiHeight

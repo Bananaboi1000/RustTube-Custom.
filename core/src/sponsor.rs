@@ -61,8 +61,9 @@ pub struct Part {
 }
 
 /// The parts of this one video, in order. Parts that overlap become one, so the
-/// player jumps once and not three times in a row.
-pub fn parts(reply: &Json, video: &str) -> Vec<Part> {
+/// player jumps once and not three times in a row. That only happens to parts that
+/// are treated the same way: `auto` are the ones skipped without asking.
+pub fn parts(reply: &Json, video: &str, auto: &[Category]) -> Vec<Part> {
     let mut parts: Vec<Part> = reply
         .list()
         .iter()
@@ -82,7 +83,12 @@ pub fn parts(reply: &Json, video: &str) -> Vec<Part> {
     parts.sort_by(|a, b| a.start.total_cmp(&b.start));
     let mut joined: Vec<Part> = Vec::new();
     for part in parts {
-        match joined.last_mut() {
+        let is_auto = auto.contains(&part.category);
+        let last = joined
+            .iter_mut()
+            .rev()
+            .find(|p| auto.contains(&p.category) == is_auto);
+        match last {
             // Less than a second between two parts is not worth watching.
             Some(last) if part.start <= last.end + 1.0 => last.end = last.end.max(part.end),
             _ => joined.push(part),
@@ -132,7 +138,11 @@ mod tests {
         let reply = format!(
             r#"[{{"videoID":"bbbbbbbbbbb","segments":[{{"segment":[0,99],"category":"sponsor"}}]}},{{"videoID":"{VIDEO}","segments":[{segments}]}}]"#
         );
-        let parts = parts(&read(reply.as_bytes()).unwrap(), VIDEO);
+        let parts = parts(
+            &read(reply.as_bytes()).unwrap(),
+            VIDEO,
+            &[Category::Sponsor],
+        );
         parts.iter().map(|p| (p.start, p.end)).collect()
     }
 
@@ -152,9 +162,18 @@ mod tests {
         let list = r#"
             {"segment":[60,90],"category":"selfpromo","actionType":"skip"},
             {"segment":[10,20.5],"category":"sponsor"},
-            {"segment":[21,30],"category":"interaction"},
+            {"segment":[21,30],"category":"sponsor"},
             {"segment":[15,18],"category":"sponsor"}"#;
         assert_eq!(found(list), [(10.0, 30.0), (60.0, 90.0)]);
+    }
+
+    #[test]
+    fn a_part_to_ask_about_is_never_skipped_along() {
+        let list = r#"
+            {"segment":[10,30],"category":"selfpromo"},
+            {"segment":[20,40],"category":"sponsor"},
+            {"segment":[25,35],"category":"interaction"}"#;
+        assert_eq!(found(list), [(10.0, 35.0), (20.0, 40.0)]);
     }
 
     #[test]

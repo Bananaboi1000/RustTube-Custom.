@@ -164,13 +164,13 @@ functions! {
         sponsor::address(&wish.video, &wish.categories).map(String::into_bytes)
     }
 
-    /// `{"video":"…"}`, a line break and SponsorBlock's reply in, a list of
-    /// [`sponsor::Part`] out.
+    /// `{"video":"…","auto":["sponsor"]}`, a line break and SponsorBlock's reply in,
+    /// a list of [`sponsor::Part`] out.
     rt_sponsors(input) {
         #[derive(Deserialize)]
-        struct Which { video: String }
+        struct Which { video: String, auto: Vec<sponsor::Category> }
         let (which, reply) = two::<Which>(input)?;
-        to(&sponsor::parts(&json::read(reply)?, &which.video))
+        to(&sponsor::parts(&json::read(reply)?, &which.video, &which.auto))
     }
 
     /// The reply of Return YouTube Dislike in, [`sponsor::Votes`] out.

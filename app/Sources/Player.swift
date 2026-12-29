@@ -118,7 +118,7 @@ final class PlayerModel: NSObject {
         speed = Float(Watching.shared.usualSpeed)
         load(new)
         Task {
-            let parts = await YouTube.shared.sponsors(new.id, Watching.shared.wantedKinds)
+            let parts = await YouTube.shared.sponsors(new.id, Watching.shared.wantedKinds, auto: Watching.shared.autoKinds)
             if item?.id == new.id { self.parts = parts }
         }
         if Watching.shared.showsDislikes {
