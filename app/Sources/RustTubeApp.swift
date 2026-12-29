@@ -29,7 +29,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 
     /// Only a video turns with the phone, lists stay upright.
     func application(_ app: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
-        if UIDevice.current.userInterfaceIdiom == .pad { return .all }
+        // An unfolded iPhone has room for everything in every direction.
+        let size = window?.bounds.size ?? .zero
+        if UIDevice.current.userInterfaceIdiom == .pad || min(size.width, size.height) >= 560 { return .all }
         return PlayerModel.shared.isOpen ? [.portrait, .landscape] : .portrait
     }
 }

@@ -24,6 +24,7 @@ enum Trying {
         case "extra": Router.shared.show(.extra)
         default: break
         }
+        if wish.bool(forKey: "account") { Subscribed.shared.showDemo() }
         if wish.bool(forKey: "demo") { PlayerModel.shared.openDemo(small: wish.bool(forKey: "small")) }
     }
 }

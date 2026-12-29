@@ -179,6 +179,20 @@ final class Subscribed {
 
     func clear() { (channels, asked, round) = ([], .distantPast, -1) }
 
+    #if DEBUG
+    /// Channels anyone can see, as if someone was subscribed to them.
+    func showDemo() {
+        Account.shared.showDemo()
+        (round, asked) = (Account.shared.round, Date())
+        Task {
+            for name in ["TED", "NASA", "Kurzgesagt", "Veritasium", "Numberphile", "Tom Scott", "SmarterEveryDay"] {
+                let found = try? await YouTube.shared.search(name + " channel").blocks.flatMap(\.items).first { $0.kind == .channel }?.channel
+                if let found, !channels.contains(found) { withAnimation(Motion.effect) { channels.append(found) } }
+            }
+        }
+    }
+    #endif
+
     /// Lists for televisions leave the picture out, and then it is known from here.
     func picture(of channel: Channel?) -> String? {
         guard let channel, !channels.isEmpty else { return nil }

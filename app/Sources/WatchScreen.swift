@@ -50,9 +50,9 @@ struct WatchScreen: View {
                     }
                 }
                 .frame(width: size.width, height: size.height, alignment: .topLeading)
-                    .opacity(openness * openness)
-                    .allowsHitTesting(openness == 1)
-                    .accessibilityHidden(openness < 1)
+                .opacity(openness * openness)
+                .allowsHitTesting(openness == 1)
+                .accessibilityHidden(openness < 1)
             }
 
             SmallControls()
@@ -123,7 +123,13 @@ struct WatchScreen: View {
             if !isLarge { model.fillsScreen = false }
             Turning.follow(model.isOpen)
         }
-        .onChange(of: model.isOpen) { _, open in withAnimation(Motion.spatial) { openness = open ? 1 : 0 } }
+        .onChange(of: model.isOpen) { _, open in
+            withAnimation(Motion.spatial) {
+                openness = open ? 1 : 0
+                // The next video starts with the page around it.
+                if !open { model.fillsScreen = false }
+            }
+        }
         .onDisappear {
             Turning.askAgain()
             Turning.follow(false)

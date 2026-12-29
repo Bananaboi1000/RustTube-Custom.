@@ -45,6 +45,11 @@ picture glass-small 10 -mode light -style glass -demo YES -small YES
 picture player 12 -mode dark -demo YES
 picture player-light 10 -mode light -color red -demo YES
 picture small-player 10 -mode dark -demo YES -small YES
+picture channels 15 -mode dark -tab subscriptions -account YES
+picture you-account 5 -mode dark -tab you -account YES
+picture black 6 -mode dark -black YES
+picture french 6 -mode dark -tab you -page watching -AppleLanguages "(fr)"
+picture chinese 6 -mode light -tab you -AppleLanguages "(zh-Hans)"
 
 # A crash leaves a report behind
 reports=$(find ~/Library/Logs/DiagnosticReports -name 'RustTube*' 2> /dev/null || true)
