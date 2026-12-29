@@ -2048,25 +2048,25 @@
         }
       }
     },
-    "Free and open source: github.com/TrapNewz/RustTube-TV\nUnofficial, not connected to YouTube or Google.": {
+    "Free and open source: github.com/TrapNewz/RustTube-TV\nUnofficial, not connected to YouTube or Google.\nSponsorBlock: sponsor.ajay.app, CC BY-NC-SA 4.0": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Free and open source: github.com/TrapNewz/RustTube-TV\nUnofficial, not connected to YouTube or Google."
+            "value": "Free and open source: github.com/TrapNewz/RustTube-TV\nUnofficial, not connected to YouTube or Google.\nSponsorBlock: sponsor.ajay.app, CC BY-NC-SA 4.0"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Gratuit et open source : github.com/TrapNewz/RustTube-TV\nNon officiel, sans lien avec YouTube ni Google."
+            "value": "Gratuit et open source : github.com/TrapNewz/RustTube-TV\nNon officiel, sans lien avec YouTube ni Google.\nSponsorBlock: sponsor.ajay.app, CC BY-NC-SA 4.0"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "免费开源：github.com/TrapNewz/RustTube-TV\n非官方应用，与 YouTube 和 Google 无关。"
+            "value": "免费开源：github.com/TrapNewz/RustTube-TV\n非官方应用，与 YouTube 和 Google 无关。\nSponsorBlock: sponsor.ajay.app, CC BY-NC-SA 4.0"
           }
         }
       }
