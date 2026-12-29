@@ -21,6 +21,8 @@ final class Account {
 
     private(set) var state: State
     var isSignedIn: Bool { state == .signedIn }
+    /// Grows when an account comes or goes: the next one can be another.
+    private(set) var round = 0
 
     /// Videos count for the recommendations and appear in the account's history,
     /// as in YouTube's own app.
@@ -93,6 +95,7 @@ final class Account {
             case .ready:
                 guard let access = key.access, let refresh = key.refresh else { throw Problem.unreadable }
                 keep(Saved(app: app, refresh: refresh, access: access, until: Self.end(of: key)))
+                round += 1
                 withAnimation(Motion.spatial) { state = .signedIn }
                 return
             }
@@ -118,6 +121,7 @@ final class Account {
         HomeStore.forgetSaved()
         Places.shared.forgetAccount()
         Task { await Pictures.shared.forget() }
+        round += 1
         withAnimation(Motion.spatial) { state = .signedOut }
     }
 
@@ -176,7 +180,7 @@ private enum Keychain {
 
     /// Some tools sign an app in a way that iOS keeps the keychain from it. Then the key
     /// lies in a file only this app can read, and not in backups either.
-    private static let spare = URL.applicationSupportDirectory.appending(path: "account")
+    private static let spare = URL.own.appending(path: "account")
 
     static func read() -> Data? {
         var found: CFTypeRef?
@@ -194,7 +198,7 @@ private enum Keychain {
             try? FileManager.default.removeItem(at: spare)
             return
         }
-        try? FileManager.default.createDirectory(at: URL.applicationSupportDirectory, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: URL.own, withIntermediateDirectories: true)
         try? data.write(to: spare, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         var file = spare
         var values = URLResourceValues()
