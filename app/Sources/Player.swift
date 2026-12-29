@@ -21,6 +21,8 @@ final class PlayerModel: NSObject {
     private(set) var hasEnded = false
     /// The first picture of the video is there.
     private(set) var hasPicture = false
+    /// It was there before. Then the illustration must not come back, it would look frozen.
+    private(set) var hadPicture = false
     private(set) var seconds = 0.0
     private(set) var length = 0.0
     /// What the video comes in, tallest first.
@@ -62,6 +64,11 @@ final class PlayerModel: NSObject {
     @ObservationIgnored let player = AVPlayer()
     @ObservationIgnored private var playlists: Playlists?
     @ObservationIgnored private var loadedVideo: Loaded?
+    /// Fresh addresses, asked for because the server refused the old ones.
+    @ObservationIgnored private var renewing: Task<Loaded?, Never>?
+    /// Where that happened last, and how often in a row it did not help.
+    @ObservationIgnored private var renewedAt = -100.0
+    @ObservationIgnored private var renewals = 0
     @ObservationIgnored private var ways: [Way] = []
     @ObservationIgnored private var opening: Task<Void, Never>?
     @ObservationIgnored private var watching: Set<AnyCancellable> = []
@@ -185,6 +192,7 @@ final class PlayerModel: NSObject {
         player.replaceCurrentItem(with: nil)
         (page, pageProblem, problem, history, playlists) = (nil, nil, nil, nil, nil)
         (voices, voice, loadedVideo) = ([], nil, nil)
+        (renewing, renewedAt, renewals, hadPicture) = (nil, -100, 0, false)
         (seconds, length, startAt, heights, ways) = (0, 0, 0, [], [])
         (isPlaying, isWaiting, hasEnded, isLive) = (false, false, false, false)
     }
@@ -307,6 +315,7 @@ final class PlayerModel: NSObject {
         heights = video.video.map(\.height)
         captions = video.captions
         (voices, voice, loadedVideo) = (video.voices, video.voice, loaded)
+        note("reply: \(Self.shape(of: loaded.reply))")
         note("speaks \(video.voice?.id ?? "?") of \(video.voices.map { "\($0.id) \($0.name)" })")
         let theirs = video.hls.flatMap { URL(string: $0) }.map(Way.youtubes)
         let simple = video.simple.flatMap { URL(string: $0) }.map(Way.simple)
@@ -483,7 +492,10 @@ final class PlayerModel: NSObject {
 
         surface.playerLayer.publisher(for: \.isReadyForDisplay).receive(on: RunLoop.main).sink { [weak self] isReady in
             guard let self, isReady != hasPicture else { return }
-            if isReady { note("shows the first picture") }
+            if isReady {
+                note("shows the first picture")
+                hadPicture = true
+            }
             withAnimation(Motion.effect) { self.hasPicture = isReady }
         }.store(in: &watching)
 
@@ -510,6 +522,7 @@ final class PlayerModel: NSObject {
             switch status {
             case .failed:
                 note("failed: \(new.error.map(String.init(describing:)) ?? "?")")
+                if Self.isRefusal(new.error) { renew() }
                 goOn()
             case .readyToPlay:
                 let duration = new.duration.seconds
@@ -534,7 +547,15 @@ final class PlayerModel: NSObject {
             .receive(on: RunLoop.main)
             .sink { [weak self] message in
                 self?.note("broke off: \(message.userInfo ?? [:])")
+                if Self.isRefusal(message.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error) { self?.renew() }
                 self?.goOn()
+            }
+            .store(in: &watchingItem)
+        NotificationCenter.default.publisher(for: AVPlayerItem.newErrorLogEntryNotification, object: new)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                // Known long before the loaded part has been played.
+                if new.errorLog()?.events.last?.errorComment?.contains("HTTP 40") == true { self?.renew() }
             }
             .store(in: &watchingItem)
         #if DEBUG
@@ -551,10 +572,51 @@ final class PlayerModel: NSObject {
         #endif
     }
 
-    /// Another way to play it, from the same second.
+    private static func isRefusal(_ error: Error?) -> Bool { error.map { String(describing: $0).contains("HTTP 40") } ?? false }
+
+    /// For some videos the addresses only work for a few seconds. New ones are asked for at
+    /// once, while there is still something to play.
+    private func renew() {
+        guard renewing == nil, let id = item?.id, !isLive, problem == nil else { return }
+        note("was refused, asks for new addresses")
+        let chosen = voice?.id
+        // Without sound iOS would freeze an app in the background.
+        let time = UIApplication.shared.beginBackgroundTask()
+        renewing = Task {
+            defer { if time != .invalid { UIApplication.shared.endBackgroundTask(time) } }
+            await YouTube.shared.forget(id)
+            guard let fresh = try? await YouTube.shared.player(id) else { return nil }
+            // Stays in the language that was chosen for this video.
+            return chosen.flatMap { Loaded(fresh.reply, voice: $0) } ?? fresh
+        }
+    }
+
+    /// Plays on from the same second, with new addresses or in another way.
     private func goOn() {
         if seconds > 0 { startAt = seconds }
-        tryNextWay()
+        guard let renewing, let id = item?.id else { return tryNextWay() }
+        self.renewing = nil
+        renewals = abs(seconds - renewedAt) > 3 ? 1 : renewals + 1
+        renewedAt = seconds
+        guard renewals <= 3 else { return tryNextWay() }
+        isWaiting = true
+        let time = UIApplication.shared.beginBackgroundTask()
+        Task {
+            defer { if time != .invalid { UIApplication.shared.endBackgroundTask(time) } }
+            let fresh = await renewing.value
+            guard item?.id == id else { return }
+            if let fresh { play(fresh) } else { tryNextWay() }
+        }
+    }
+
+    /// Only names, no values: what is special about a video that breaks off.
+    private static func shape(of reply: Data) -> String {
+        guard let all = try? JSONSerialization.jsonObject(with: reply) as? [String: Any] else { return "?" }
+        let names = { (key: String) in ((all[key] as? [String: Any])?.keys.sorted() ?? []).joined(separator: ",") }
+        let streams = (all["streamingData"] as? [String: Any])?["adaptiveFormats"] as? [[String: Any]]
+        let address = (streams?.first?["url"] as? String).flatMap { URLComponents(string: $0) }
+        return "status \(names("playabilityStatus")) | streams \(names("streamingData")) | address "
+            + (address?.queryItems?.map(\.name).joined(separator: ",") ?? "none")
     }
 
     /// Tells a simulator what the player does. Not part of the app people get.

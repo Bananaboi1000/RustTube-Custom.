@@ -50,7 +50,7 @@ struct WatchScreen: View {
             ZStack {
                 Color.black
                 // Known already, so there is something to see at once.
-                if !model.hasPicture, let picture = model.item?.thumbnail { Picture(address: picture, width: size.width - 32) }
+                if !model.hasPicture, !model.hadPicture, let picture = model.item?.thumbnail { Picture(address: picture, width: size.width - 32) }
                 PlayerPicture()
                 if openness == 1 {
                     // A video is dark in light mode, too, so it always gets the bright colors.
