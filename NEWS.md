@@ -6,6 +6,7 @@ The button "Publish" on GitHub shows the part of the current version.
 
 - Your channels with their pictures above the subscriptions: tap one to see only its videos
 - Playlists, "Watch later" and liked videos under You
+- Read the comments and watch at the same time: they stay below the video
 - Tap the tab you are on to go back to the top
 - Subscribers and number of videos on channel pages
 - A black theme, and five other app icons

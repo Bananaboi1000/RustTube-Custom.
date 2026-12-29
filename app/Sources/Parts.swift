@@ -415,6 +415,26 @@ struct WavyBar: View {
 // MARK: Rows
 
 /// Rows that belong together: round outside, nearly square where they meet.
+extension View {
+    /// For a sheet about the video: it stays below it, so that both can be used at once.
+    func belowVideo(_ room: CGFloat) -> some View { modifier(BelowVideo(room: room)) }
+}
+
+private struct BelowVideo: ViewModifier {
+    var room: CGFloat
+
+    func body(content: Content) -> some View {
+        let place: PresentationDetent = room > 240 ? .height(room) : .fraction(0.66)
+        content
+            .presentationDetents([place, .large])
+            // Scrolling would pull the sheet over the video first. Its upper edge still can.
+            .presentationContentInteraction(.scrolls)
+            .presentationBackgroundInteraction(room > 240 ? .enabled(upThrough: place) : .automatic)
+            .presentationDragIndicator(.visible)
+            .presentationCornerRadius(32)
+    }
+}
+
 struct Rows<Content: View>: View {
     var title: String?
     @ViewBuilder var content: Content

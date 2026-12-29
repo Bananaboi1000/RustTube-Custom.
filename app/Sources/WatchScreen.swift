@@ -50,6 +50,8 @@ struct WatchScreen: View {
                     }
                 }
                 .frame(width: size.width, height: size.height, alignment: .topLeading)
+                // A large screen shows sheets in its middle, whatever they ask for.
+                .environment(\.roomBelow, isLarge ? 0 : size.height - insets.top - insets.bottom - videoWidth * 9 / 16)
                 .opacity(openness * openness)
                 .allowsHitTesting(openness == 1)
                 .accessibilityHidden(openness < 1)

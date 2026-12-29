@@ -369,4 +369,6 @@ extension EnvironmentValues {
     @Entry var bottomRoom: CGFloat = 0
     /// The tab a page is in.
     @Entry var tab: Router.Tab?
+    /// How high the page below the video is, or nothing where there is no such place.
+    @Entry var roomBelow: CGFloat = 0
 }

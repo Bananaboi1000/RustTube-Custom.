@@ -38,6 +38,7 @@ struct Translating: ViewModifier {
 /// Opens the search inside the video.
 struct TalkCard: View {
     @State private var isOpen = false
+    @Environment(\.roomBelow) private var room
     @Environment(\.palette) private var palette
 
     var body: some View {
@@ -56,10 +57,10 @@ struct TalkCard: View {
         .sheet(isPresented: $isOpen) {
             TalkSheet()
                 .themed()
-                .presentationDetents([.fraction(0.66), .large])
-                .presentationDragIndicator(.visible)
-                .presentationCornerRadius(32)
+                .belowVideo(room)
         }
+        // The video can be made small while it is open.
+        .onChange(of: PlayerModel.shared.isOpen) { _, isBig in if !isBig { isOpen = false } }
     }
 }
 

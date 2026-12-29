@@ -98,6 +98,7 @@ struct CommentsCard: View {
     var video: String
     var token: String
     @State private var isOpen = false
+    @Environment(\.roomBelow) private var room
     @Environment(\.palette) private var palette
 
     var body: some View {
@@ -113,19 +114,19 @@ struct CommentsCard: View {
             .paper(palette[.surfaceContainer], in: RoundedRectangle(cornerRadius: 20, style: .continuous), presses: true)
         }
         .buttonStyle(Soft(scale: 0.985))
-        .commentsSheet($isOpen, video: video, token: token)
+        .commentsSheet($isOpen, video: video, token: token, room: room)
+        // The video can be made small while they are open.
+        .onChange(of: PlayerModel.shared.isOpen) { _, isBig in if !isBig { isOpen = false } }
     }
 }
 
 extension View {
-    func commentsSheet(_ isOpen: Binding<Bool>, video: String, token: String?) -> some View {
+    func commentsSheet(_ isOpen: Binding<Bool>, video: String, token: String?, room: CGFloat = 0) -> some View {
         sheet(isPresented: isOpen) {
             if let token {
                 CommentsSheet(video: video, token: token)
                     .themed()
-                    .presentationDetents([.fraction(0.66), .large])
-                    .presentationDragIndicator(.visible)
-                    .presentationCornerRadius(32)
+                    .belowVideo(room)
             }
         }
     }
