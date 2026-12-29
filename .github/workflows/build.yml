@@ -111,4 +111,4 @@ jobs:
           mkdir -p files && find files -type f
           if [ -d files/pictures ]; then (cd files/pictures && zip -qr ../../pictures.zip .); fi
           gh release view test-build > /dev/null 2>&1 || gh release create test-build --draft --title "Test build" --notes "The newest build of a pull request, for trying."
-          find . -maxdepth 3 \( -name '*.ipa' -o -name '*.tar.gz' -o -name pictures.zip \) -print0 | xargs -0 -r gh release upload test-build --clobber
+          find . -maxdepth 3 -type f \( -name '*.ipa' -o -name '*.tar.gz' -o -name pictures.zip \) -print0 | xargs -0 -r gh release upload test-build --clobber
