@@ -367,7 +367,9 @@ final class PlayerModel: NSObject {
             if let item, length > 0 { Places.keep(item.id, at: seconds, of: length) }
             // iOS stops a video nobody can see. Without a picture it is only
             // sound, and that goes on.
-            if window?.isPictureInPictureActive != true { surface.playerLayer.player = nil }
+            // Where the small window can open, the picture has to stay: it opens in this
+            // very moment. If it doesn't, the policy of the player keeps the sound going.
+            if window?.isPictureInPicturePossible != true { surface.playerLayer.player = nil }
         }.store(in: &watching)
         center.publisher(for: UIApplication.willEnterForegroundNotification).sink { [weak self] _ in
             guard let self else { return }
