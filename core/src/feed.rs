@@ -1,0 +1,669 @@
+//! Lists of videos: search results, channels, and what to watch next.
+//!
+//! YouTube has many layouts for the same thing. Everything known is picked out
+//! wherever it stands, and all else is left behind. That is also why there are
+//! no ads: they are not on the list of things to pick.
+
+use crate::json::Json;
+use serde::Serialize;
+use std::collections::HashSet;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    Video,
+    Short,
+    Playlist,
+    Channel,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Channel {
+    pub name: String,
+    pub id: Option<String>,
+    pub avatar: Option<String>,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Item {
+    pub kind: Kind,
+    pub id: String,
+    pub title: String,
+    pub thumbnail: Option<String>,
+    pub channel: Option<Channel>,
+    pub views: Option<String>,
+    pub age: Option<String>,
+    /// "13:59:10" for a video, "9 lessons" for a playlist.
+    pub length: Option<String>,
+    pub live: bool,
+    /// How much of it the account has watched, in percent.
+    pub watched: Option<u64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Layout {
+    /// One below the other.
+    List,
+    /// Side by side, to be swiped.
+    Shelf,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Block {
+    pub title: Option<String>,
+    pub layout: Layout,
+    pub items: Vec<Item>,
+}
+
+#[derive(Debug, Default, PartialEq, Serialize)]
+pub struct Feed {
+    pub blocks: Vec<Block>,
+    /// Ask with this for the rest.
+    pub more: Option<String>,
+}
+
+pub fn feed(reply: &Json) -> Feed {
+    let mut picker = Picker::default();
+    picker.walk(reply);
+    picker.feed
+}
+
+#[derive(Default)]
+struct Picker {
+    feed: Feed,
+    seen: HashSet<(Kind, String)>,
+}
+
+/// Parts of a reply that hold no list, or a list that belongs elsewhere.
+const ELSEWHERE: [&str; 6] = [
+    "engagementPanels",
+    "header",
+    "metadata",
+    "microformat",
+    "playerOverlays",
+    "sidebar",
+];
+
+impl Picker {
+    fn walk(&mut self, here: &Json) {
+        for item in here.list() {
+            self.walk(item);
+        }
+        for (key, value) in here.entries() {
+            if let Some(item) = item(key, value) {
+                self.add(item);
+                continue;
+            }
+            match &**key {
+                "gridShelfViewModel" | "shelfRenderer" | "reelShelfRenderer"
+                | "richShelfRenderer" => self.shelf(value),
+                "continuationItemRenderer" => {
+                    if let Some(token) = continuation(value) {
+                        self.feed.more = Some(token);
+                    }
+                }
+                // How the pages for televisions say that there is more
+                "nextContinuationData" => {
+                    if let Some(token) = value.text_at("continuation") {
+                        self.feed.more = Some(token.to_owned());
+                    }
+                }
+                key if ELSEWHERE.contains(&key) || known(key) => {}
+                _ => self.walk(value),
+            }
+        }
+    }
+
+    fn add(&mut self, item: Item) {
+        if !self.seen.insert((item.kind, item.id.clone())) {
+            return;
+        }
+        match self.feed.blocks.last_mut() {
+            Some(block) if block.layout == Layout::List => block.items.push(item),
+            _ => self.feed.blocks.push(Block {
+                title: None,
+                layout: Layout::List,
+                items: vec![item],
+            }),
+        }
+    }
+
+    fn shelf(&mut self, shelf: &Json) {
+        let mut inside = Picker {
+            seen: std::mem::take(&mut self.seen),
+            ..Picker::default()
+        };
+        inside.walk(shelf);
+        self.seen = inside.seen;
+        let items: Vec<Item> = inside
+            .feed
+            .blocks
+            .into_iter()
+            .flat_map(|b| b.items)
+            .collect();
+        if items.is_empty() {
+            return;
+        }
+        let title = shelf
+            .words_at("title")
+            .or_else(|| shelf.words_at("header/gridShelfHeaderViewModel/title"))
+            .or_else(|| shelf.get("headerRenderer")?.find("title")?.words());
+        self.feed.blocks.push(Block {
+            title,
+            layout: Layout::Shelf,
+            items,
+        });
+    }
+}
+
+pub fn continuation(item: &Json) -> Option<String> {
+    item.find("continuationCommand")?
+        .text_at("token")
+        .map(str::to_owned)
+}
+
+const KNOWN: [&str; 12] = [
+    "tileRenderer",
+    "videoRenderer",
+    "compactVideoRenderer",
+    "gridVideoRenderer",
+    "playlistVideoRenderer",
+    "lockupViewModel",
+    "shortsLockupViewModel",
+    "reelItemRenderer",
+    "channelRenderer",
+    "gridChannelRenderer",
+    "playlistRenderer",
+    "gridPlaylistRenderer",
+];
+
+fn known(key: &str) -> bool {
+    KNOWN.contains(&key)
+}
+
+fn item(key: &str, value: &Json) -> Option<Item> {
+    match key {
+        "videoRenderer"
+        | "compactVideoRenderer"
+        | "gridVideoRenderer"
+        | "playlistVideoRenderer" => video(value),
+        "tileRenderer" => tile(value),
+        "lockupViewModel" => lockup(value),
+        "shortsLockupViewModel" => short(value),
+        "reelItemRenderer" => old_short(value),
+        "channelRenderer" | "gridChannelRenderer" => channel(value),
+        "playlistRenderer" | "gridPlaylistRenderer" => playlist(value),
+        _ => None,
+    }
+}
+
+/// Ids end up in addresses, so nothing but an id may pass.
+pub fn is_video_id(id: &str) -> bool {
+    id.len() == 11 && is_id(id)
+}
+
+pub fn is_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 100
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+}
+
+/// The largest picture of a list. YouTube leaves "https:" out sometimes.
+pub fn picture(sources: &[Json]) -> Option<String> {
+    let best = sources
+        .iter()
+        .max_by_key(|s| s.whole_at("width").unwrap_or(0))?;
+    let url = best.text_at("url")?;
+    let url = match url.strip_prefix("//") {
+        Some(rest) => format!("https://{rest}"),
+        None => url.to_owned(),
+    };
+    url.starts_with("https://").then_some(url)
+}
+
+fn verified(badges: &[Json]) -> bool {
+    badges.iter().any(|badge| {
+        badge
+            .text_at("metadataBadgeRenderer/style")
+            .is_some_and(|style| style.contains("VERIFIED"))
+    })
+}
+
+fn video(v: &Json) -> Option<Item> {
+    let id = v.text_at("videoId").filter(|id| is_video_id(id))?;
+    let byline = ["ownerText", "longBylineText", "shortBylineText"]
+        .into_iter()
+        .find_map(|key| v.get(key));
+    let overlay = v
+        .list_at("thumbnailOverlays")
+        .iter()
+        .find_map(|o| o.get("thumbnailOverlayTimeStatusRenderer"));
+    let style = overlay.and_then(|o| o.text_at("style")).unwrap_or_default();
+    let live = style == "LIVE"
+        || v.list_at("badges")
+            .iter()
+            .any(|b| b.text_at("metadataBadgeRenderer/style") == Some("BADGE_STYLE_TYPE_LIVE_NOW"));
+    Some(Item {
+        kind: if style == "SHORTS" { Kind::Short } else { Kind::Video },
+        id: id.to_owned(),
+        title: v.words_at("title")?,
+        thumbnail: picture(v.list_at("thumbnail/thumbnails")),
+        channel: byline.and_then(|b| {
+            Some(Channel {
+                name: b.words()?,
+                id: channel_id(b),
+                avatar: v
+                    .at("channelThumbnailSupportedRenderers/channelThumbnailWithLinkRenderer/thumbnail/thumbnails")
+                    .or_else(|| v.at("channelThumbnail/thumbnails"))
+                    .and_then(|t| picture(t.list())),
+                verified: verified(v.list_at("ownerBadges")),
+            })
+        }),
+        views: v
+            .words_at("shortViewCountText")
+            .or_else(|| v.words_at("viewCountText")),
+        age: v.words_at("publishedTimeText"),
+        length: v
+            .words_at("lengthText")
+            .or_else(|| overlay?.words_at("text"))
+            .filter(|_| !live && style != "SHORTS"),
+        live,
+        watched: watched(v),
+    })
+}
+
+/// The red line under a picture. The older layouts and the newest one name it differently.
+fn watched(v: &Json) -> Option<u64> {
+    let percent = v
+        .find("thumbnailOverlayResumePlaybackRenderer")
+        .and_then(|o| o.whole_at("percentDurationWatched"))
+        .or_else(|| {
+            v.find("thumbnailOverlayProgressBarViewModel")?
+                .whole_at("startPercent")
+        })?;
+    Some(percent.min(100))
+}
+
+fn channel_id(near: &Json) -> Option<String> {
+    near.find("browseEndpoint")?
+        .text_at("browseId")
+        .filter(|id| id.starts_with("UC") && is_id(id))
+        .map(str::to_owned)
+}
+
+fn lockup(v: &Json) -> Option<Item> {
+    let id = v.text_at("contentId").filter(|id| is_id(id))?;
+    let kind = match v
+        .text_at("contentType")?
+        .strip_prefix("LOCKUP_CONTENT_TYPE_")?
+    {
+        "VIDEO" if is_video_id(id) => Kind::Video,
+        "PLAYLIST" | "ALBUM" | "PODCAST" | "COURSE" => Kind::Playlist,
+        "CHANNEL" => Kind::Channel,
+        _ => return None,
+    };
+    let about = v.at("metadata/lockupMetadataViewModel")?;
+    let image = v.get("contentImage");
+    let mut rows = about
+        .list_at("metadata/contentMetadataViewModel/metadataRows")
+        .iter()
+        .map(|row| row.list_at("metadataParts"));
+    let owner = rows.next().and_then(<[Json]>::first);
+    let mut views = None;
+    let mut age = None;
+    if kind == Kind::Video {
+        for part in rows.flatten() {
+            let Some(words) = part.words_at("text") else {
+                continue;
+            };
+            if views.is_none() && age.is_none() && !is_age(part, &words) {
+                views = Some(with_unit(words));
+            } else if age.is_none() {
+                age = Some(words);
+            }
+        }
+    }
+    let badge = image.and_then(|i| i.find("thumbnailBadgeViewModel"));
+    let live = badge
+        .and_then(|b| b.text_at("badgeStyle"))
+        .is_some_and(|style| style.ends_with("_LIVE"));
+    Some(Item {
+        kind,
+        id: id.to_owned(),
+        title: about.words_at("title")?,
+        thumbnail: image
+            .and_then(|i| i.find("sources"))
+            .and_then(|s| picture(s.list())),
+        channel: owner.and_then(|part| {
+            Some(Channel {
+                name: part.words_at("text")?,
+                id: channel_id(part).or_else(|| channel_id(about.get("image")?)),
+                avatar: about
+                    .get("image")
+                    .and_then(|i| i.find("sources"))
+                    .and_then(|s| picture(s.list())),
+                verified: part.find("name").and_then(Json::text) == Some("CHECK_CIRCLE_FILLED")
+                    || part.find("imageName").and_then(Json::text) == Some("CHECK_CIRCLE_FILLED"),
+            })
+        }),
+        views,
+        age,
+        length: badge.and_then(|b| b.words_at("text")).filter(|_| !live),
+        live,
+        watched: watched(v),
+    })
+}
+
+/// "7d ago" has no icon in front, "31M" has one.
+fn is_age(part: &Json, words: &str) -> bool {
+    part.get("leadingIcon").is_none() && words.ends_with("ago")
+}
+
+/// The newest layout shows a bare "31M" beside an icon.
+fn with_unit(views: String) -> String {
+    let bare = views
+        .chars()
+        .all(|c| c.is_ascii_digit() || matches!(c, '.' | ',' | 'K' | 'M' | 'B'));
+    if bare {
+        format!("{views} views")
+    } else {
+        views
+    }
+}
+
+fn short(v: &Json) -> Option<Item> {
+    let endpoint = v.find("reelWatchEndpoint")?;
+    let id = endpoint.text_at("videoId").filter(|id| is_video_id(id))?;
+    Some(Item {
+        kind: Kind::Short,
+        id: id.to_owned(),
+        title: v.words_at("overlayMetadata/primaryText")?,
+        thumbnail: v
+            .at("thumbnailViewModel")
+            .or_else(|| v.get("thumbnail"))
+            .and_then(|t| t.find("sources"))
+            .and_then(|s| picture(s.list()))
+            .or_else(|| picture(endpoint.list_at("thumbnail/thumbnails"))),
+        channel: None,
+        views: shorts_line(v).0,
+        age: shorts_line(v).1,
+        length: None,
+        live: false,
+        watched: None,
+    })
+}
+
+/// "70K views · 6d ago", or only the first half in the older layout.
+fn shorts_line(v: &Json) -> (Option<String>, Option<String>) {
+    let line = v
+        .words_at("overlayMetadata/secondRow/metadataParts/0/text")
+        .or_else(|| v.words_at("overlayMetadata/secondaryText"));
+    let Some(line) = line else {
+        return (None, None);
+    };
+    match line.split_once(" · ") {
+        Some((views, age)) => (Some(views.to_owned()), Some(age.to_owned())),
+        None => (Some(line), None),
+    }
+}
+
+/// What YouTube sends to televisions. Home, subscriptions and history of a
+/// signed-in person come like this.
+fn tile(v: &Json) -> Option<Item> {
+    let id = v.text_at("contentId").filter(|id| is_id(id))?;
+    let kind = match v
+        .text_at("contentType")?
+        .strip_prefix("TILE_CONTENT_TYPE_")?
+    {
+        "VIDEO" if is_video_id(id) => Kind::Video,
+        "SHORTS" if is_video_id(id) => Kind::Short,
+        "PLAYLIST" => Kind::Playlist,
+        "CHANNEL" => Kind::Channel,
+        _ => return None,
+    };
+    let about = v.at("metadata/tileMetadataRenderer")?;
+    let head = v.at("header/tileHeaderRenderer");
+    let overlay = head.and_then(|h| h.find("thumbnailOverlayTimeStatusRenderer"));
+    let style = overlay.and_then(|o| o.text_at("style")).unwrap_or_default();
+    let live = style == "LIVE";
+    let lines: Vec<Vec<String>> = about
+        .list_at("lines")
+        .iter()
+        .map(|line| {
+            line.list_at("lineRenderer/items")
+                .iter()
+                .filter_map(|i| i.words_at("lineItemRenderer/text"))
+                .filter(|words| !matches!(words.as_str(), "•" | "·"))
+                .collect()
+        })
+        .collect();
+    let mut details = lines.get(1).into_iter().flatten().cloned();
+    let picture_of_channel = about
+        .find("lineItemRenderer")
+        .and_then(|i| i.find("thumbnails"))
+        .and_then(|t| picture(t.list()));
+    let title = about.words_at("title")?;
+    let thumbnail = head
+        .and_then(|h| picture(h.list_at("thumbnail/thumbnails")))
+        .or_else(|| picture(v.find("thumbnails")?.list()));
+    // A channel is its own channel: without this its picture had no place to go.
+    let itself = (kind == Kind::Channel).then(|| Channel {
+        name: title.clone(),
+        id: Some(id.to_owned()),
+        avatar: thumbnail.clone(),
+        verified: false,
+    });
+    Some(Item {
+        kind: if style == "SHORTS" { Kind::Short } else { kind },
+        id: id.to_owned(),
+        title,
+        thumbnail,
+        channel: itself.or_else(|| {
+            lines
+                .first()
+                .and_then(|l| l.first())
+                .filter(|_| kind != Kind::Channel)
+                .map(|name| Channel {
+                    name: name.clone(),
+                    id: v.get("onSelectCommand").and_then(channel_id),
+                    avatar: picture_of_channel,
+                    verified: false,
+                })
+        }),
+        views: details.next(),
+        age: details.next(),
+        length: overlay
+            .and_then(|o| o.words_at("text"))
+            .filter(|_| !live && style != "SHORTS"),
+        live,
+        watched: watched(v),
+    })
+}
+
+fn old_short(v: &Json) -> Option<Item> {
+    let id = v.text_at("videoId").filter(|id| is_video_id(id))?;
+    Some(Item {
+        kind: Kind::Short,
+        id: id.to_owned(),
+        title: v.words_at("headline")?,
+        thumbnail: picture(v.list_at("thumbnail/thumbnails")),
+        channel: None,
+        views: v.words_at("viewCountText"),
+        age: None,
+        length: None,
+        live: false,
+        watched: None,
+    })
+}
+
+fn channel(v: &Json) -> Option<Item> {
+    let id = v.text_at("channelId").filter(|id| is_id(id))?;
+    let avatar = picture(v.list_at("thumbnail/thumbnails"));
+    let name = v.words_at("title")?;
+    // Channels with an @name have the subscribers where the videos used to be.
+    let subscribers = ["videoCountText", "subscriberCountText"]
+        .into_iter()
+        .filter_map(|key| v.words_at(key))
+        .find(|words| !words.starts_with('@') && words.contains("subscriber"));
+    Some(Item {
+        kind: Kind::Channel,
+        id: id.to_owned(),
+        title: name.clone(),
+        thumbnail: avatar.clone(),
+        channel: Some(Channel {
+            name,
+            id: Some(id.to_owned()),
+            avatar,
+            verified: verified(v.list_at("ownerBadges")),
+        }),
+        views: subscribers,
+        age: None,
+        length: None,
+        live: false,
+        watched: None,
+    })
+}
+
+fn playlist(v: &Json) -> Option<Item> {
+    let id = v.text_at("playlistId").filter(|id| is_id(id))?;
+    Some(Item {
+        kind: Kind::Playlist,
+        id: id.to_owned(),
+        title: v.words_at("title")?,
+        thumbnail: v.find("thumbnails").and_then(|t| {
+            picture(t.list().first().map_or(&[], |f| {
+                if f.get("url").is_some() {
+                    t.list()
+                } else {
+                    f.list_at("thumbnails")
+                }
+            }))
+        }),
+        channel: v
+            .get("longBylineText")
+            .or_else(|| v.get("shortBylineText"))
+            .and_then(|b| {
+                Some(Channel {
+                    name: b.words()?,
+                    id: channel_id(b),
+                    avatar: None,
+                    verified: false,
+                })
+            }),
+        views: None,
+        age: None,
+        length: v
+            .words_at("videoCountText")
+            .or_else(|| Some(format!("{} videos", v.whole_at("videoCount")?))),
+        live: false,
+        watched: None,
+    })
+}
+
+/// The Shorts that follow each other in YouTube's own app. They come without titles,
+/// the page of each one knows them.
+pub fn sequence(reply: &Json) -> Feed {
+    let items: Vec<Item> = reply
+        .list_at("entries")
+        .iter()
+        .filter_map(|entry| {
+            let endpoint = entry.at("command/reelWatchEndpoint")?;
+            // Only this tells an ad from a short.
+            if endpoint.get("adClientParams").is_some() {
+                return None;
+            }
+            let id = endpoint.text_at("videoId").filter(|id| is_video_id(id))?;
+            Some(Item {
+                kind: Kind::Short,
+                id: id.to_owned(),
+                title: String::new(),
+                thumbnail: picture(endpoint.list_at("thumbnail/thumbnails")),
+                channel: None,
+                views: None,
+                age: None,
+                length: None,
+                live: false,
+                watched: None,
+            })
+        })
+        .collect();
+    let more = reply
+        .text_at("continuation")
+        .or_else(|| reply.text_at("continuationEndpoint/continuationCommand/token"));
+    Feed {
+        blocks: vec![Block {
+            title: None,
+            layout: Layout::List,
+            items,
+        }],
+        more: more.map(str::to_owned),
+    }
+}
+
+/// Televisions get rows to go through sideways. On a phone everything goes into
+/// one list, with the Shorts together in a row of their own near the top.
+pub fn flat(feed: Feed) -> Feed {
+    let items = feed.blocks.into_iter().flat_map(|b| b.items);
+    let (shorts, mut videos): (Vec<_>, Vec<_>) = items.partition(|i| i.kind == Kind::Short);
+    let list = |items: Vec<Item>| Block {
+        title: None,
+        layout: Layout::List,
+        items,
+    };
+    let mut blocks = Vec::new();
+    let rest = videos.split_off(videos.len().min(3));
+    blocks.push(list(videos));
+    blocks.push(Block {
+        title: Some("Shorts".to_owned()),
+        layout: Layout::Shelf,
+        items: shorts,
+    });
+    blocks.push(list(rest));
+    blocks.retain(|b| !b.items.is_empty());
+    Feed {
+        blocks,
+        more: feed.more,
+    }
+}
+
+/// Several lists into one, taking turns, without repeats and without videos in
+/// `watched`. This is the home page of someone who is not signed in: what
+/// YouTube would play after the last few videos.
+pub fn mix(feeds: &[Feed], watched: &[String]) -> Feed {
+    let mut seen: HashSet<&str> = watched.iter().map(String::as_str).collect();
+    let mut lists: Vec<_> = feeds
+        .iter()
+        .map(|f| {
+            f.blocks
+                .iter()
+                .flat_map(|b| &b.items)
+                .filter(|i| i.kind == Kind::Video)
+        })
+        .collect();
+    let mut items = Vec::new();
+    loop {
+        let before = items.len();
+        for list in &mut lists {
+            if let Some(item) = list.find(|i| seen.insert(&i.id)) {
+                items.push(item.clone());
+            }
+        }
+        if items.len() == before {
+            break;
+        }
+    }
+    let blocks = if items.is_empty() {
+        Vec::new()
+    } else {
+        vec![Block {
+            title: None,
+            layout: Layout::List,
+            items,
+        }]
+    };
+    Feed { blocks, more: None }
+}

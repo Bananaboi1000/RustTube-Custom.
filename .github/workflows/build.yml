@@ -1,0 +1,132 @@
+# Tests the core, builds the app, takes pictures of it and packs an IPA. The IPA
+# is not signed: AltStore, SideStore, FastSign and others do that.
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  IPHONEOS_DEPLOYMENT_TARGET: "18.0"
+
+jobs:
+  core:
+    name: Rust core
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+
+  app:
+    name: iPhone app
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Build the core for iPhone and simulator
+        run: |
+          rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+          cargo build --release --target aarch64-apple-ios --target aarch64-apple-ios-sim
+
+      - name: Make the project
+        run: |
+          brew install xcodegen
+          xcodegen
+          xcodebuild -version
+
+      - name: Build for the simulator
+        run: |
+          set -o pipefail
+          xcodebuild -project RustTube.xcodeproj -scheme RustTube -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build/sim CODE_SIGNING_ALLOWED=NO build | tee build/sim.log | grep -E 'error:|warning: .*app/Sources|BUILD' || (tail -60 build/sim.log; exit 1)
+
+      # For trying the app in a simulator elsewhere
+      - name: Pack the simulator app
+        run: tar -czf build/RustTube-simulator.tar.gz -C build/sim/Build/Products/Debug-iphonesimulator RustTube.app
+
+      - uses: actions/upload-artifact@v7
+        with:
+          path: build/RustTube-simulator.tar.gz
+          archive: false
+
+      # The same app with the tweak RustTube Extra in it, for trying both together
+      - uses: actions/checkout@v5
+        with:
+          repository: TrapNewz/RustTube-Extra
+          path: build/extra
+
+      - name: Pack the simulator app with the tweak
+        run: |
+          mkdir -p build/with-extra
+          cp -R build/sim/Build/Products/Debug-iphonesimulator/RustTube.app build/with-extra/
+          build/extra/Scripts/build-for-simulator.sh build/with-extra/RustTube.app/RustTubeExtra.dylib
+          tar -czf build/RustTube-with-extra-simulator.tar.gz -C build/with-extra RustTube.app
+
+      - uses: actions/upload-artifact@v7
+        with:
+          path: build/RustTube-with-extra-simulator.tar.gz
+          archive: false
+
+      - name: Take pictures
+        run: ./tools/pictures.sh build/sim/Build/Products/Debug-iphonesimulator/RustTube.app build/pictures
+
+      - name: Build the IPA
+        run: |
+          set -o pipefail
+          xcodebuild -project RustTube.xcodeproj -scheme RustTube -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath build/phone CODE_SIGNING_ALLOWED=NO build | tee build/phone.log | grep -E 'error:|BUILD' || (tail -60 build/phone.log; exit 1)
+          mkdir -p build/ipa/Payload
+          cp -R build/phone/Build/Products/Release-iphoneos/RustTube.app build/ipa/Payload/
+          (cd build/ipa && zip -qry ../RustTube.ipa Payload)
+          ls -lh build/RustTube.ipa
+
+      - uses: actions/upload-artifact@v7
+        with:
+          path: build/RustTube.ipa
+          archive: false
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pictures
+          path: build/pictures
+          if-no-files-found: ignore
+
+  # Puts the files into a draft release, which only people who can write to this
+  # repository see. A real release is made by hand from it.
+  handout:
+    name: Test files
+    needs: app
+    # Also when the pictures failed, but not when someone stopped the build.
+    if: ${{ !cancelled() && github.event.pull_request.head.repo.fork != true }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: files
+      - run: |
+          mkdir -p files && find files -type f
+          if [ -d files/pictures ]; then (cd files/pictures && zip -qr ../../pictures.zip .); fi
+          gh release view test-build > /dev/null 2>&1 || gh release create test-build --draft --title "Test build" --notes "The newest build of a pull request, for trying."
+          find . -maxdepth 3 -type f \( -name '*.ipa' -o -name '*.tar.gz' -o -name pictures.zip \) -print0 | xargs -0 -r gh release upload test-build --clobber

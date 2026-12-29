@@ -1,0 +1,41 @@
+// Lets a script open any page for pictures: tools/pictures.sh. Not part of the
+// app people get.
+
+#if DEBUG
+import SwiftUI
+
+enum Trying {
+    static func load(_ library: String) {
+        if dlopen(library, RTLD_NOW) == nil { print("The tweak did not load: \(String(cString: dlerror()))") }
+    }
+
+    /// `-tab you -page look -query "rust" -demo YES`
+    @MainActor
+    static func start() {
+        let wish = UserDefaults.standard
+        if let tab = wish.string(forKey: "tab").flatMap(Router.Tab.init) { Router.shared.tab = tab }
+        switch wish.string(forKey: "page") {
+        case "watching": Router.shared.show(.watching)
+        case "look": Router.shared.show(.look)
+        case "privacy": Router.shared.show(.privacy)
+        case "about": Router.shared.show(.about)
+        case "extra": Router.shared.show(.extra)
+        default: break
+        }
+        if wish.bool(forKey: "demo") { PlayerModel.shared.openDemo(small: wish.bool(forKey: "small")) }
+    }
+}
+
+extension PlayerModel {
+    /// Apple's own test video, because YouTube refuses videos to data centers.
+    func openDemo(small: Bool) {
+        let item = Item(
+            kind: .video, id: "jNQXAC9IVRw", title: "A video to look at the player with", thumbnail: nil,
+            channel: Channel(name: "Demo channel", id: "UCdemo", avatar: nil, verified: true),
+            views: "1.4M views", age: "3 years ago", length: "30:00", live: false
+        )
+        showDemo(item, "https://devstreaming-cdn.apple.com/videos/streaming/examples/bipbop_16x9/bipbop_16x9_variant.m3u8")
+        if small { isOpen = false }
+    }
+}
+#endif

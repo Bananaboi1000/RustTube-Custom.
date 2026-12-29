@@ -1,0 +1,439 @@
+// The Shorts tab: one short fills the screen, a swipe brings the next. It is only there
+// for people who turned it on.
+
+import AVFoundation
+import Combine
+import Observation
+import SwiftUI
+
+@MainActor @Observable
+final class ShortsModel {
+    static let shared = ShortsModel()
+
+    private(set) var items: [Item] = []
+    private(set) var problem: String?
+    /// The one that plays, and why it does not.
+    private(set) var item: Item?
+    private(set) var itemProblem: String?
+    private(set) var pages: [String: Watch] = [:]
+    /// What the account thinks of each short and its channel.
+    private(set) var standings: [String: Standing] = [:]
+    private(set) var hasPicture = false
+    private(set) var isPaused = false
+    /// How far it is, from 0 to 1.
+    private(set) var share = 0.0
+
+    @ObservationIgnored let surface = PlayerSurface()
+    @ObservationIgnored private let player = AVPlayer()
+    @ObservationIgnored private var opened: Opened?
+    @ObservationIgnored private var opening: Task<Void, Never>?
+    @ObservationIgnored private var asking: Task<HistoryAddresses?, Never>?
+    @ObservationIgnored private var play = ""
+    @ObservationIgnored private var token: String?
+    @ObservationIgnored private var isLoading = false
+    @ObservationIgnored private var isActive = false
+    /// The screen that shows it. There can be two, the tab and one opened from a list.
+    @ObservationIgnored private var owner: UUID?
+    /// Grows when the list starts anew, so that late answers are dropped.
+    @ObservationIgnored private var round = 0
+    @ObservationIgnored private var watching: Set<AnyCancellable> = []
+
+    private init() {
+        surface.playerLayer.player = player
+        surface.playerLayer.videoGravity = .resizeAspect
+        surface.playerLayer.publisher(for: \.isReadyForDisplay).receive(on: RunLoop.main).sink { [weak self] isReady in
+            guard let self, isReady != hasPicture else { return }
+            if isReady, let size = player.currentItem?.presentationSize, size.height > 0 {
+                // A tall one fills the screen, a wide one is shown whole.
+                surface.playerLayer.videoGravity = size.width / size.height < 0.65 ? .resizeAspectFill : .resizeAspect
+            }
+            withAnimation(Motion.effect) { self.hasPicture = isReady }
+        }.store(in: &watching)
+        NotificationCenter.default.publisher(for: AVPlayerItem.didPlayToEndTimeNotification).receive(on: RunLoop.main).sink { [weak self] message in
+            // Again from the start, as people know it from Shorts.
+            guard let self, message.object as? AVPlayerItem === player.currentItem, player.currentItem != nil else { return }
+            player.seek(to: .zero)
+            if isActive, !isPaused { player.play() }
+        }.store(in: &watching)
+        player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 4), queue: .main) { [weak self] time in
+            MainActor.assumeIsolated {
+                guard let self, let length = self.player.currentItem?.duration.seconds, length.isFinite, length > 0 else { return }
+                self.share = min(time.seconds / length, 1)
+                if self.player.currentItem?.status == .failed { self.itemProblem = "This short can't be played right now." }
+            }
+        }
+    }
+
+    // MARK: The list
+
+    /// The first call gets one short, and everything after it follows from that one.
+    func more() {
+        guard !isLoading else { return }
+        isLoading = true
+        problem = nil
+        let mine = round
+        Task {
+            defer { if mine == round { isLoading = false } }
+            do {
+                var added = 0
+                for _ in 0..<3 where added < 3 {
+                    let key = Account.shared.isSignedIn ? try? await Account.shared.key() : nil
+                    let feed = try await YouTube.shared.shorts(token, after: token == nil ? items.last?.id : nil, key: key)
+                    guard mine == round else { return }
+                    let known = Set(items.map(\.id))
+                    let new = feed.blocks.flatMap(\.items).filter { !known.contains($0.id) }
+                    token = feed.more
+                    items += new
+                    added += new.count
+                    if new.isEmpty, token == nil { break }
+                }
+                if items.isEmpty { problem = "YouTube has no Shorts right now." }
+            } catch {
+                if mine == round, items.isEmpty { problem = error.localizedDescription }
+            }
+        }
+    }
+
+    /// After signing in or out other Shorts fit.
+    func startAnew() {
+        round += 1
+        leave()
+        (items, item, token, isLoading, standings) = ([], nil, nil, false, [:])
+    }
+
+    /// Starts with one from a list, and goes on with what fits to it.
+    func begin(with first: Item) {
+        startAnew()
+        items = [first]
+        more()
+    }
+
+    // MARK: Playing
+
+    func open(_ id: String?) {
+        guard let id, id != item?.id, let place = items.firstIndex(where: { $0.id == id }) else { return }
+        leave()
+        item = items[place]
+        isPaused = false
+        opening = Task {
+            async let page: Void = learn(id)
+            do {
+                let loaded = try await YouTube.shared.player(id)
+                guard !Task.isCancelled, item?.id == id else { return }
+                start(loaded)
+            } catch {
+                if !Task.isCancelled, item?.id == id { itemProblem = error.localizedDescription }
+            }
+            await page
+        }
+        // The next two are ready before the finger moves.
+        for next in items.dropFirst(place + 1).prefix(2) { Task { await YouTube.shared.prepare(next.id) } }
+        if place >= items.count - 4 { more() }
+    }
+
+    private func learn(_ id: String) async {
+        if pages[id] == nil, let page = try? await YouTube.shared.page(id) { withAnimation(Motion.effect) { pages[id] = page } }
+        guard Account.shared.isSignedIn, standings[id] == nil, let key = try? await Account.shared.key() else { return }
+        // Without a history YouTube doesn't get to know which one is open.
+        let found = await YouTube.shared.standing(Account.shared.keepsHistory ? id : nil, channel: pages[id]?.channel?.id, key: key)
+        if standings[id] == nil, let found { withAnimation(Motion.effect) { standings[id] = found } }
+    }
+
+    private func start(_ loaded: Loaded) {
+        guard let new = Opened(loaded) else {
+            itemProblem = "This short can't be played right now."
+            return
+        }
+        opened = new
+        player.replaceCurrentItem(with: new.item)
+        askAccount()
+        if isActive { go() }
+    }
+
+    private func go() {
+        guard !isPaused, player.currentItem != nil else { return }
+        // Two sounds at once help nobody.
+        if PlayerModel.shared.isPlaying { PlayerModel.shared.toggle() }
+        try? AVAudioSession.sharedInstance().setActive(true)
+        player.play()
+    }
+
+    /// Only plays while someone can see it.
+    func set(active: Bool, by screen: UUID) {
+        guard active || owner == screen else { return }
+        owner = active ? screen : nil
+        guard active != isActive else { return }
+        isActive = active
+        if active { go() } else { player.pause() }
+    }
+
+    func toggle() {
+        withAnimation(Motion.spatialFast) { isPaused.toggle() }
+        if isPaused { player.pause() } else { go() }
+    }
+
+    private func leave() {
+        report()
+        opening?.cancel()
+        player.replaceCurrentItem(with: nil)
+        (opened, asking, itemProblem, share, hasPicture) = (nil, nil, nil, 0, false)
+    }
+
+    // MARK: The account
+
+    func think(_ opinion: String) {
+        guard let id = item?.id else { return }
+        let before = standings[id]
+        withAnimation(Motion.spatialFast) { standings[id] = Standing(subscribed: before?.subscribed, opinion: opinion) }
+        Task {
+            do {
+                try await YouTube.shared.like(id, opinion, key: Account.shared.key())
+            } catch {
+                standings[id] = before
+            }
+        }
+    }
+
+    func subscribe(_ on: Bool) {
+        guard let id = item?.id, let channel = pages[id]?.channel?.id else { return }
+        let before = standings[id]
+        withAnimation(Motion.spatialFast) { standings[id] = Standing(subscribed: on, opinion: before?.opinion) }
+        Task {
+            do {
+                try await YouTube.shared.subscribe(to: channel, on, key: Account.shared.key())
+            } catch {
+                standings[id] = before
+            }
+        }
+    }
+
+    /// Counts for the history and the next Shorts, if the person has a history.
+    private func askAccount() {
+        guard let id = item?.id, Account.shared.isSignedIn, Account.shared.keepsHistory else { return }
+        let play = String((0..<16).map { _ in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_".randomElement()! })
+        self.play = play
+        asking = Task {
+            guard let key = try? await Account.shared.key(), let addresses = await YouTube.shared.historyAddresses(id, key: key) else { return nil }
+            await YouTube.shared.report(addresses.started, play: play, from: 0, seconds: 0, started: true, key: key)
+            return addresses
+        }
+    }
+
+    private func report() {
+        let seconds = player.currentTime().seconds
+        guard let asking, seconds.isFinite, seconds > 1 else { return }
+        let play = play
+        Task {
+            guard let addresses = await asking.value, let key = try? await Account.shared.key() else { return }
+            await YouTube.shared.report(addresses.progress, play: play, from: 0, seconds: seconds, started: false, key: key)
+        }
+    }
+}
+
+struct ShortsScreen: View {
+    var tab: Router.Tab
+    /// Opened from a list, not the tab itself.
+    var isPushed = false
+    @State private var model = ShortsModel.shared
+    @State private var router = Router.shared
+    @State private var main = PlayerModel.shared
+    @State private var account = Account.shared
+    @State private var current: String?
+    @State private var id = UUID()
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.bottomRoom) private var bottomRoom
+
+    private var isShown: Bool {
+        let path = router.paths[tab] ?? []
+        return router.tab == tab && (isPushed ? path.last == .shorts : path.isEmpty) && !(main.item != nil && main.isOpen)
+    }
+
+    private var isActive: Bool { phase == .active && isShown }
+
+    var body: some View {
+        GeometryReader { safe in
+            let room = bottomRoom + safe.safeAreaInsets.bottom
+            GeometryReader { area in
+                if model.items.isEmpty {
+                    Waiting(problem: model.problem) { model.more() }.frame(width: area.size.width, height: area.size.height)
+                } else {
+                    ScrollView {
+                        LazyVStack(spacing: 0) {
+                            ForEach(model.items) { item in
+                                ShortPage(item: item, isShown: isShown, width: area.size.width, room: room)
+                                    .frame(width: area.size.width, height: area.size.height)
+                                    .clipped()
+                            }
+                        }
+                        .scrollTargetLayout()
+                    }
+                    .scrollTargetBehavior(.paging)
+                    .scrollPosition(id: $current)
+                    .scrollIndicators(.hidden)
+                }
+            }
+            .ignoresSafeArea()
+        }
+        .background(Color.black.ignoresSafeArea())
+        // A video is dark in light mode, too.
+        .environment(\.palette, ThemeStore.shared.dark)
+        .onChange(of: isActive, initial: true) {
+            // The other screen may have gone on.
+            if isActive, let playing = model.item?.id { current = playing }
+            model.set(active: isActive, by: id)
+        }
+        .onDisappear { model.set(active: false, by: id) }
+        .onChange(of: model.items.isEmpty, initial: true) { if model.items.isEmpty { model.more() } }
+        .onChange(of: model.items.first?.id, initial: true) {
+            if current == nil || !model.items.contains(where: { $0.id == current }) { current = model.items.first?.id }
+        }
+        .onChange(of: current, initial: true) {
+            Smooth.shared.keep()
+            if isShown { model.open(current) }
+        }
+        .onChange(of: account.isSignedIn) { model.startAnew() }
+        // Whoever starts a video in the small player wants to hear that one.
+        .onChange(of: main.isPlaying) { if main.isPlaying, isActive, !model.isPaused { model.toggle() } }
+    }
+}
+
+private struct ShortPage: View {
+    var item: Item
+    var isShown: Bool
+    var width: CGFloat
+    /// What the dock covers.
+    var room: CGFloat
+    @State private var model = ShortsModel.shared
+    @State private var account = Account.shared
+    @Environment(\.palette) private var palette
+
+    private var isCurrent: Bool { isShown && model.item?.id == item.id }
+    private var page: Watch? { model.pages[item.id] }
+
+    var body: some View {
+        ZStack {
+            Color.black
+            Group {
+                if !(isCurrent && model.hasPicture) { Picture(address: item.thumbnail, width: width) }
+                if isCurrent { ShortPicture() }
+            }
+            .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 28, bottomTrailingRadius: 28, style: .continuous))
+            .padding(.bottom, room - 8)
+            if isCurrent {
+                if let problem = model.itemProblem {
+                    Text(problem).font(.words).multilineTextAlignment(.center).padding(40).background(.black.opacity(0.6))
+                } else if !model.hasPicture {
+                    Loader(size: 56)
+                }
+            }
+            LinearGradient(colors: [.clear, .black.opacity(0.7)], startPoint: .center, endPoint: .bottom)
+                .padding(.bottom, room - 8)
+                .allowsHitTesting(false)
+            Color.clear.contentShape(Rectangle()).onTapGesture { if isCurrent { model.toggle() } }
+                .accessibilityLabel(model.isPaused ? "Play" : "Pause")
+                .accessibilityAddTraits(.isButton)
+            if isCurrent, model.isPaused {
+                Image(systemName: "play.fill")
+                    .font(.system(size: 34, weight: .semibold))
+                    .foregroundStyle(palette[.onPrimaryContainer])
+                    .frame(width: 84, height: 84)
+                    .background(palette[.primaryContainer], in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+                    .transition(.scale(scale: 0.5).combined(with: .opacity))
+                    .allowsHitTesting(false)
+            }
+            VStack(spacing: 12) {
+                HStack(alignment: .bottom, spacing: 12) {
+                    words
+                    buttons
+                }
+                Capsule().fill(.white.opacity(0.3)).frame(height: 3)
+                    .overlay(alignment: .leading) {
+                        GeometryReader { area in Capsule().fill(palette[.primary]).frame(width: area.size.width * (isCurrent ? model.share : 0)) }
+                    }
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, room + 8)
+            .frame(maxHeight: .infinity, alignment: .bottom)
+        }
+        .foregroundStyle(.white)
+    }
+
+    private var words: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let channel = page?.channel ?? item.channel {
+                HStack(spacing: 10) {
+                    Button { Router.shared.show(.channel(channel)) } label: {
+                        HStack(spacing: 10) {
+                            Avatar(channel: channel, size: 36)
+                            Text(channel.name).font(.label).lineLimit(1)
+                        }
+                    }
+                    .buttonStyle(Soft())
+                    if let subscribed = model.standings[item.id]?.subscribed {
+                        Button { model.subscribe(!subscribed) } label: {
+                            Text(subscribed ? "Subscribed" : "Subscribe")
+                                .font(.google(13, .semibold, like: .caption))
+                                .foregroundStyle(subscribed ? .white : .black)
+                                .padding(.horizontal, 14)
+                                .frame(height: 34)
+                                .background(subscribed ? .white.opacity(0.25) : .white, in: Capsule())
+                        }
+                        .buttonStyle(Soft(scale: 0.9))
+                        .fixedSize()
+                    }
+                }
+            }
+            Text(page?.title ?? item.title).font(.words).lineLimit(2)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var buttons: some View {
+        let opinion = model.standings[item.id]?.opinion
+        return VStack(spacing: 14) {
+            if account.isSignedIn {
+                button(opinion == "like" ? "hand.thumbsup.fill" : "hand.thumbsup", page?.likes ?? "Like", "Like") {
+                    model.think(opinion == "like" ? "none" : "like")
+                }
+                button(opinion == "dislike" ? "hand.thumbsdown.fill" : "hand.thumbsdown", "Dislike", "Dislike") {
+                    model.think(opinion == "dislike" ? "none" : "dislike")
+                }
+            }
+            if let url = URL(string: "https://youtube.com/shorts/\(item.id)") {
+                ShareLink(item: url) { label("square.and.arrow.up", "Share") }.buttonStyle(Soft(scale: 0.85))
+            }
+        }
+    }
+
+    private func button(_ icon: String, _ words: String?, _ name: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { label(icon, words) }
+            .buttonStyle(Soft(scale: 0.85))
+            .accessibilityLabel(name)
+    }
+
+    private func label(_ icon: String, _ words: String?) -> some View {
+        VStack(spacing: 4) {
+            Image(systemName: icon)
+                .font(.system(size: 22, weight: .semibold))
+                .contentTransition(.symbolEffect(.replace))
+                .frame(width: 50, height: 50)
+                .background(.black.opacity(0.35), in: Circle())
+            if let words { Text(words).font(.google(12, .semibold, like: .caption)).lineLimit(1) }
+        }
+    }
+}
+
+/// There is only one picture of the video. It moves into the page that is open.
+private struct ShortPicture: UIViewRepresentable {
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        let surface = ShortsModel.shared.surface
+        surface.frame = view.bounds
+        surface.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(surface)
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {}
+}

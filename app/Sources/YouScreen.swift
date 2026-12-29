@@ -1,0 +1,361 @@
+// Account, look, privacy and what RustTube is made of. Each topic has a page of
+// its own, so nothing turns into one long list.
+
+import SwiftUI
+
+struct YouScreen: View {
+    @State private var account = Account.shared
+    @State private var door = Door.shared
+    @Environment(\.palette) private var palette
+    @Environment(\.bottomRoom) private var bottomRoom
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                Text("You").font(.headline1).foregroundStyle(palette[.onSurface]).accessibilityAddTraits(.isHeader)
+                if account.isSignedIn {
+                    Rows(title: "YouTube account") {
+                        row("History", "clock.arrow.circlepath", .history)
+                        row("Subscribed channels", "person.2", .channels)
+                    }
+                } else {
+                    SignInCard()
+                }
+                Rows(title: "Settings") {
+                    row("Watching", "play.rectangle", .watching)
+                    row("Look", "paintpalette", .look)
+                    if let name = door.name { row(name, "puzzlepiece.extension", .extra) }
+                    row("Privacy", "hand.raised", .privacy)
+                    row("About RustTube", "info.circle", .about)
+                }
+                if account.isSignedIn {
+                    Button("Sign out") { account.signOut() }.buttonStyle(MaterialButton())
+                }
+            }
+            .padding(16)
+            .padding(.bottom, bottomRoom)
+        }
+        .background(palette[.surface])
+    }
+
+    private func row(_ name: String, _ icon: String, _ place: Router.Place) -> some View {
+        Button { Router.shared.show(place) } label: {
+            HStack(spacing: 16) {
+                Image(systemName: icon).font(.system(size: 19)).foregroundStyle(palette[.primary]).frame(width: 28)
+                Text(name).font(.title2).foregroundStyle(palette[.onSurface])
+                Spacer()
+                Image(systemName: "chevron.right").font(.system(size: 13, weight: .bold)).foregroundStyle(palette[.outline])
+            }
+            .row(palette)
+        }
+        .buttonStyle(Soft(scale: 0.985))
+    }
+}
+
+// MARK: Signing in
+
+struct SignInCard: View {
+    @State private var isOpen = false
+    @State private var account = Account.shared
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Your own YouTube").font(.title1)
+            Text("Sign in for your recommendations, subscriptions, likes and history.").font(.words)
+            Button("Sign in") {
+                isOpen = true
+                account.signIn()
+            }
+            .buttonStyle(MaterialButton(look: .filled))
+        }
+        .foregroundStyle(palette[.onSecondaryContainer])
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(palette[.secondaryContainer], in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .sheet(isPresented: $isOpen, onDismiss: { account.stopSigningIn() }) {
+            SignInSheet().themed().presentationDetents([.medium, .large]).presentationCornerRadius(32)
+        }
+        .onChange(of: account.isSignedIn) { _, isIn in if isIn { isOpen = false } }
+    }
+}
+
+private struct SignInSheet: View {
+    @State private var account = Account.shared
+    @State private var wasCopied = false
+    @Environment(\.palette) private var palette
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        VStack(spacing: 20) {
+            Text("Sign in with Google").font(.headline1).foregroundStyle(palette[.onSurface])
+            switch account.state {
+            case .code(let code): show(code)
+            case .failed(let problem): Waiting(problem: problem) { account.signIn() }
+            default: Waiting(problem: nil) {}
+            }
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(palette[.surfaceContainer])
+    }
+
+    private func show(_ code: SignInCode) -> some View {
+        VStack(spacing: 20) {
+            Text("Type this code in on Google's page. RustTube never sees your password.")
+                .font(.words)
+                .foregroundStyle(palette[.onSurfaceVariant])
+                .multilineTextAlignment(.center)
+            Text(code.user)
+                .font(.google(34, .bold, like: .largeTitle).monospaced())
+                .minimumScaleFactor(0.6)
+                .lineLimit(1)
+                .foregroundStyle(palette[.onPrimaryContainer])
+                .padding(.horizontal, 24)
+                .frame(maxWidth: .infinity, minHeight: 84)
+                .background(palette[.primaryContainer], in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+                .textSelection(.enabled)
+            Button(wasCopied ? "Copied, opening Google" : "Copy code and open Google") {
+                UIPasteboard.general.string = code.user
+                wasCopied = true
+                if let url = URL(string: code.address) { openURL(url) }
+            }
+            .buttonStyle(MaterialButton(look: .filled, height: 52))
+            HStack(spacing: 10) {
+                Loader(size: 24)
+                Text("Waiting for Google").font(.small).foregroundStyle(palette[.onSurfaceVariant])
+            }
+            Text("Google will say that a TV wants access. That is this app: YouTube has no other sign-in for apps like it.")
+                .font(.small)
+                .foregroundStyle(palette[.onSurfaceVariant])
+                .multilineTextAlignment(.center)
+        }
+    }
+}
+
+// MARK: Settings
+
+/// A settings page with its title.
+struct Page<Content: View>: View {
+    var title: String
+    @ViewBuilder var content: Content
+    @Environment(\.palette) private var palette
+    @Environment(\.bottomRoom) private var bottomRoom
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                Text(title).font(.headline1).foregroundStyle(palette[.onSurface]).accessibilityAddTraits(.isHeader)
+                content
+            }
+            .padding(16)
+            .padding(.bottom, bottomRoom)
+        }
+        .background(palette[.surface])
+    }
+}
+
+struct Explained: View {
+    var name: String
+    var words: String
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(name).font(.title2).foregroundStyle(palette[.onSurface])
+            Text(words).font(.small).foregroundStyle(palette[.onSurfaceVariant])
+        }
+        .multilineTextAlignment(.leading)
+    }
+}
+
+struct LookPage: View {
+    @State private var theme = ThemeStore.shared
+    @State private var hue = 0.5
+    @State private var router = Router.shared
+    @AppStorage("hidesShorts") private var hidesShorts = false
+    @Environment(\.palette) private var palette
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        Page(title: "Look") {
+            Rows(title: "Color") {
+                VStack(spacing: 18) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 16) {
+                        ForEach(theme.choices) { swatch($0) }
+                    }
+                    if theme.color == "custom" { rainbow.transition(.opacity.combined(with: .move(edge: .top))) }
+                }
+                .row(palette)
+            }
+            Rows(title: "Light or dark") {
+                segments([(.system, "Like iPhone"), (.light, "Light"), (.dark, "Dark")], $theme.mode)
+            }
+            Rows(title: "Animation") {
+                segments([(.expressive, "Expressive"), (.calm, "Calm"), (.off, "Off")], $theme.movement)
+            }
+            Rows(title: "Shorts") {
+                Toggle(isOn: $router.hasShorts) { Explained(name: "Shorts tab", words: "Adds Shorts to the dock, to swipe through one after the other.") }
+                    .toggleStyle(MaterialSwitch())
+                    .row(palette)
+                Toggle(isOn: $hidesShorts) { Explained(name: "Hide Shorts", words: "Leaves them out of every list.") }
+                    .toggleStyle(MaterialSwitch())
+                    .row(palette)
+            }
+        }
+    }
+
+    private func swatch(_ choice: ColorChoice) -> some View {
+        let colors = scheme == .dark ? choice.dark : choice.light
+        let isOn = theme.color == choice.id
+        return Button { withAnimation(Motion.spatial) { theme.color = choice.id } } label: {
+            VStack(spacing: 6) {
+                ZStack {
+                    colors[.secondaryContainer]
+                    HStack(spacing: 0) {
+                        colors[.primary]
+                        VStack(spacing: 0) {
+                            colors[.tertiary]
+                            colors[.secondaryContainer]
+                        }
+                    }
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(palette[.onPrimary])
+                        .frame(width: 30, height: 30)
+                        .background(palette[.primary], in: Circle())
+                        .scaleEffect(isOn ? 1 : 0.01)
+                        .opacity(isOn ? 1 : 0)
+                }
+                .frame(width: 60, height: 60)
+                .clipShape(RoundedRectangle(cornerRadius: isOn ? 20 : 30, style: .continuous))
+                Text(choice.name)
+                    .font(.google(12, isOn ? .semibold : .regular, like: .caption))
+                    .foregroundStyle(palette[.onSurface])
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2, reservesSpace: true)
+            }
+        }
+        .buttonStyle(Soft(scale: 0.9))
+        .sensoryFeedback(.selection, trigger: isOn)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+
+    private var rainbow: some View {
+        Slider(value: $hue, in: 0...1) { isMoving in
+            if !isMoving { theme.custom = Self.hex(hue) }
+        }
+        .tint(Color(hue: hue, saturation: 0.75, brightness: 0.8))
+        .accessibilityLabel("Your own color")
+    }
+
+    private static func hex(_ hue: Double) -> String {
+        var (red, green, blue): (CGFloat, CGFloat, CGFloat) = (0, 0, 0)
+        UIColor(hue: hue, saturation: 0.75, brightness: 0.8, alpha: 1).getRed(&red, green: &green, blue: &blue, alpha: nil)
+        return String(format: "#%02x%02x%02x", Int(red * 255), Int(green * 255), Int(blue * 255))
+    }
+
+    private func segments<Value: Hashable>(_ all: [(Value, String)], _ choice: Binding<Value>) -> some View {
+        HStack(spacing: 4) {
+            ForEach(all, id: \.0) { value, name in
+                let isOn = choice.wrappedValue == value
+                Button { withAnimation(Motion.spatial) { choice.wrappedValue = value } } label: {
+                    Text(name)
+                        .font(.label)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .foregroundStyle(isOn ? palette[.onPrimary] : palette[.onSurface])
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(
+                            isOn ? palette[.primary] : palette[.surfaceHighest],
+                            in: RoundedRectangle(cornerRadius: isOn ? 22 : 8, style: .continuous)
+                        )
+                }
+                .buttonStyle(Soft(scale: 0.96))
+                .accessibilityAddTraits(isOn ? .isSelected : [])
+            }
+        }
+        .row(palette)
+    }
+}
+
+struct PrivacyPage: View {
+    @State private var account = Account.shared
+    @State private var keepsWatched = Watched.isKept
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        Page(title: "Privacy") {
+            Rows(title: "Your choice") {
+                Toggle(isOn: $account.keepsHistory) {
+                    Explained(name: "Watch history", words: "Videos you watch go into your YouTube history and shape your recommendations, as usual. Only with an account.")
+                }
+                .toggleStyle(MaterialSwitch())
+                .row(palette)
+                Toggle(isOn: $keepsWatched) {
+                    Explained(name: "Remember on this iPhone", words: "The last 30 videos, for recommendations without an account. They never leave the phone as a list.")
+                }
+                .toggleStyle(MaterialSwitch())
+                .row(palette)
+            }
+            .onChange(of: keepsWatched) { _, keeps in Watched.isKept = keeps }
+            Rows(title: "Never sent") {
+                fact("Reports about how you use the app", "YouTube's own app reports what you tap, scroll past and look at. RustTube has no such reports.")
+                fact("Ads and ad tracking", "Ads are never asked for, so nobody measures whether you saw one.")
+                fact("Cookies", "None are kept. YouTube gets a new visitor code each time RustTube starts.")
+                fact("Your account, where it isn't needed", "Searching and loading videos happen without your name. Only whether you like a video and are subscribed is asked with it, and without a history only for the channel.")
+            }
+            Rows(title: "Someone else who is asked") {
+                fact("Return YouTube Dislike", "Counts the dislikes. It gets the id of each video you open, but not your name. You can turn it off under Watching.")
+            }
+            Rows(title: "Good to know") {
+                fact("Where you stopped", "Kept on this iPhone for up to 100 videos. With an account and a watch history YouTube knows it, too, so that you can go on in either app. You can turn it off under Watching.")
+                fact("What YouTube still sees", "Your internet address, as every website does, and with an account what you like, subscribe to and watch. Return YouTube Dislike sees your internet address, too.")
+            }
+        }
+    }
+
+    private func fact(_ name: String, _ words: String) -> some View { Explained(name: name, words: words).row(palette) }
+}
+
+struct AboutPage: View {
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        Page(title: "About RustTube") {
+            HStack(spacing: 16) {
+                Image("Crab").resizable().scaledToFit().frame(width: 72).accessibilityHidden(true)
+                Explained(name: "RustTube \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")", words: "Unofficial. Not connected to YouTube or Google.")
+            }
+            Rows(title: "On GitHub") {
+                link("RustTube", "This app. Open source, GPL-3.0", "https://github.com/TrapNewz/RustTube-iOS")
+                link("RustTube Extra", "The tweak for RustTube and YouTube's own app: skips sponsors, small window and more", "https://github.com/TrapNewz/RustTube-Extra")
+            }
+            Rows(title: "Add the tweak to RustTube or YouTube") {
+                link("1. Get the tweak", "Download RustTubeExtra.deb from GitHub.", "https://github.com/TrapNewz/RustTube-Extra/releases")
+                Explained(name: "2. Open Feather", words: "Start signing RustTube, or your own YouTube IPA without other tweaks.").row(palette)
+                Explained(name: "3. Add the file", words: "Choose Tweaks, add RustTubeExtra.deb, then sign and install. In RustTube it shows up under You.").row(palette)
+            }
+            Rows(title: "Thanks to") {
+                link("Opaline by verback2308", "Showed how to play videos and sign in. GPL-3.0", "https://github.com/verback2308/Opaline")
+                link("YTKACE", "Showed how to reach YouTube's streams. MIT", "https://github.com/itzzace/ytkace")
+                link("Google Sans Flex", "The font. SIL Open Font License", "https://fonts.google.com/specimen/Google+Sans+Flex")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func link(_ name: String, _ words: String, _ address: String) -> some View {
+        if let url = URL(string: address) {
+            Link(destination: url) {
+                HStack {
+                    Explained(name: name, words: words)
+                    Spacer()
+                    Image(systemName: "arrow.up.right").font(.system(size: 14, weight: .bold)).foregroundStyle(palette[.outline])
+                }
+                .row(palette)
+            }
+            .buttonStyle(Soft(scale: 0.985))
+        }
+    }
+}

@@ -1,0 +1,85 @@
+# How RustTube for iPhone is made
+
+For anyone who wants to change it or use parts of it.
+
+## What it should be
+
+- YouTube, faster than YouTube's own app, in Google's Material style with real Material movement.
+- With a normal YouTube account: own recommendations, subscriptions, likes and history. Less tracking around it.
+- No ads.
+- Open source, with an IPA anyone can install.
+
+It is not on the App Store and can't be: apps that leave out YouTube's ads are not allowed there. It has nothing of Google's app in it.
+
+## The ways to build it
+
+| Way | For | Against |
+| --- | --- | --- |
+| **An app of its own (chosen)** | Fast, all ours, the IPA can be shared | YouTube changes its replies now and then, and the core has to follow |
+| YouTube's website in an app | uBlock's filters work there | Only as fast as the website, background play depends on tricks |
+| Changing YouTube's own app, like YTKACE or YouTube Plus | Every feature is there | Contains Google's app, so it can't be shared, and hardly any of it could be Rust |
+
+## Who does what
+
+```
+finger ─▶ Swift (app/) ─▶ question ─▶ Rust (core/) ─▶ web request ─▶ URLSession ─▶ YouTube
+             ▲                                                                       │
+             └───────── small, clean list ◀─ Rust reads the reply ◀──────────────────┘
+```
+
+The core never touches the network or the disk. It turns questions into requests and replies into lists, so all of it can be tested on any computer. Swift draws, carries the bytes and runs Apple's player.
+
+| File | Job |
+| --- | --- |
+| `core/src/request.rs` | What to ask, as which of YouTube's apps, and where the account is named |
+| `core/src/json.rs` | Reads replies and steps over what nobody needs |
+| `core/src/feed.rs`, `watch.rs` | Lists and the page below a video |
+| `core/src/player.rs`, `hls.rs` | Picks streams, writes playlists for Apple's player |
+| `core/src/account.rs` | Signing in with a code, history |
+| `core/src/theme.rs` | Colors, the same as in the [Firefox extension](https://github.com/TrapNewz/RustTube) |
+| `core/src/lib.rs` | The functions Swift calls. Bytes in, bytes out |
+| `app/Sources/YouTube.swift` | Sends requests, remembers replies, starts loading early |
+| `app/Sources/Player.swift` | Plays, also in the background |
+| `app/Sources/WatchScreen.swift` | The large player, the small one and everything between |
+| `app/Sources/Parts.swift`, `Theme.swift` | Material parts and springs |
+
+## Why it is fast
+
+- A page of search results is 900 KB. The core turns it into a finished list in about 1 ms. Reading it the usual way takes 5 ms before any sorting (`cargo run --release --example speed -- reply.json`, on a computer, not a phone).
+- Loading starts when a finger touches a card, not when it lifts. The video and its page are asked for at the same time.
+- The last home page is shown at once when the app starts, and the new one follows.
+- Phones that can decode AV1 get it: the same picture with less data.
+- Pictures are made small and decoded away from the main thread.
+- Nothing is loaded for ads, reports or tracking.
+- One other service is asked, and it can be turned off: Return YouTube Dislike gets the video id.
+
+How it compares with YouTube's own app was not measured yet.
+
+## No ads
+
+There is no ad blocker, because nothing has to be blocked. The core picks videos, channels and playlists out of a reply and leaves everything it doesn't know. The player gets the video's own streams and no list of ads.
+
+## Privacy
+
+- Requests about the account carry its key. Searching, video pages and streams never do; a test checks that.
+- No cookies, and a new visitor code each time the app starts.
+- Two reports can be sent per video, "started" and "got this far", so that history and recommendations work. Only with an account, and there is a switch.
+- YouTube still sees the internet address, and what someone does with their account.
+
+## Signing in
+
+The app shows a code, the person types it in at Google. The password never comes near the app. This is how televisions sign in, and YouTube has no other way for apps like this one, so Google's page speaks of a TV. The key lies in the iPhone's keychain. Signing out also takes it back at Google.
+
+## What was learned from others
+
+- [Opaline](https://github.com/verback2308/Opaline) by verback2308, GPL-3.0: which of YouTube's apps gets streams without an account, turning streams into playlists, signing in with a code, the history.
+- [YTKACE](https://github.com/itzzace/ytkace), MIT: the details of the request for streams.
+- [YouTube-X](https://github.com/PoomSmart/YouTube-X) by PoomSmart, MIT: what ads look like in YouTube's data.
+
+No code was copied from them. RustTube is GPL-3.0, like Opaline and the extension.
+
+## Known gaps
+
+- Comments, posting, downloads, Shorts as a feed of their own, notifications.
+- Videos made for kids and videos with an age limit may not play.
+- YouTube refuses videos to many data centers, so tests on GitHub can't play one. A cloud iPhone could, on 2026-12-29.
