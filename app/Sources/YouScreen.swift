@@ -342,7 +342,7 @@ struct AboutPage: View {
             }
             Rows(title: "On GitHub") {
                 link("RustTube", "This app. Open source, GPL-3.0", "https://github.com/TrapNewz/RustTube-iOS")
-                link("RustTube Extra", "The tweak for RustTube and YouTube's own app: skips sponsors, small window and more", "https://github.com/TrapNewz/RustTube-Extra")
+                link("RustTube Extra", "The tweak for RustTube and YouTube's own app: SponsorBlock, PiP and more", "https://github.com/TrapNewz/RustTube-Extra")
             }
             Rows(title: "Add the tweak to RustTube or YouTube") {
                 link("1. Get the tweak", "Download RustTubeExtra.deb from GitHub.", "https://github.com/TrapNewz/RustTube-Extra/releases")

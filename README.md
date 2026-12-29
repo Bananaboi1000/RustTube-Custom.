@@ -37,7 +37,7 @@ Needs iOS 18 or newer. Apple does not allow apps like this in the App Store, so 
 
 2. Get RustTube from it, sign and install. New versions show up there by themselves.
 
-Want a small window over other apps and skipped sponsors? Add the tweak [RustTube Extra](https://github.com/TrapNewz/RustTube-Extra) under **Tweaks** while you sign.
+Want PiP and SponsorBlock? Add the tweak [RustTube Extra](https://github.com/TrapNewz/RustTube-Extra) under **Tweaks** while you sign.
 
 ### Other tools
 

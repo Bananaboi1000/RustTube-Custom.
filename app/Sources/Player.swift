@@ -516,7 +516,7 @@ final class PlayerModel: NSObject {
             report(isLast: true)
             keepPlace(isLeaving: true)
             // iOS stops a video nobody can see. Without a picture it is only
-            // sound, and that goes on. A small window of a tweak still shows it.
+            // sound, and that goes on. PiP of a tweak still shows it.
             if Door.shared.keepsPicture?() != true { surface.playerLayer.player = nil }
         }.store(in: &watching)
         center.publisher(for: UIApplication.willEnterForegroundNotification).sink { [weak self] _ in
