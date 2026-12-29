@@ -57,10 +57,11 @@ struct WatchScreen: View {
             .frame(width: video.width, height: video.height)
             .clipShape(RoundedRectangle(cornerRadius: between(14, 0), style: .continuous))
             .padding(between(4, 0))
-            .offset(y: isWide ? 0 : between(0, insets.top))
+            // Before the offset: what comes after it would only feel touches at the old place.
             .contentShape(Rectangle())
             .onTapGesture { if openness < 1 { set(true) } }
             .gesture(pull)
+            .offset(y: isWide ? 0 : between(0, insets.top))
 
             // Behind the clock the page stays black, like the video.
             Color.black.frame(width: size.width, height: insets.top).opacity(isWide ? 0 : openness)
@@ -97,7 +98,8 @@ struct WatchScreen: View {
     }
 
     private var pull: some Gesture {
-        DragGesture(minimumDistance: 12)
+        // Measured on the screen, because the video itself moves along with the finger.
+        DragGesture(minimumDistance: 12, coordinateSpace: .global)
             .onChanged { touch in
                 guard !isWide else { return }
                 let way = touch.translation.height / (size.height * 0.75)
