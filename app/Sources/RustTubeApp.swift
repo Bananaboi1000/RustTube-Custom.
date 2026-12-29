@@ -57,6 +57,7 @@ private struct Main: View {
     @Environment(\.palette) private var palette
 
     private let bar: CGFloat = 72
+    private var isLarge: Bool { model.item != nil && model.isOpen }
 
     var body: some View {
         GeometryReader { area in
@@ -70,14 +71,8 @@ private struct Main: View {
                 ForEach(Router.Tab.allCases, id: \.self) { tab in
                     TabPage(tab: tab, isOpen: router.tab == tab)
                 }
-                .accessibilityHidden(model.item != nil && model.isOpen)
+                .accessibilityHidden(isLarge)
                 .environment(\.bottomRoom, bar + (model.item == nil ? 0 : 80))
-
-                BottomBar()
-                    .frame(height: bar)
-                    .frame(maxWidth: .infinity)
-                    .background(palette[.surfaceContainer].ignoresSafeArea())
-                    .accessibilityHidden(model.item != nil && model.isOpen)
             }
             .overlay(alignment: .topLeading) {
                 if model.item != nil {
@@ -86,6 +81,18 @@ private struct Main: View {
                         .offset(x: -insets.leading, y: -insets.top)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
+            }
+            // Above the player, so that nothing of it can ever lie over the tabs. It
+            // slides away under a large video.
+            .overlay(alignment: .bottom) {
+                BottomBar()
+                    .frame(height: bar)
+                    .frame(maxWidth: .infinity)
+                    .background(palette[.surfaceContainer].ignoresSafeArea())
+                    .offset(y: isLarge ? bar + insets.bottom + 8 : 0)
+                    .animation(Motion.spatial, value: isLarge)
+                    .allowsHitTesting(!isLarge)
+                    .accessibilityHidden(isLarge)
             }
         }
         .ignoresSafeArea(.keyboard, edges: .bottom)

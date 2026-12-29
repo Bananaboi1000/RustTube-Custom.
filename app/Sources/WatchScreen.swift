@@ -29,7 +29,8 @@ struct WatchScreen: View {
             palette[.surface].opacity(openness)
             palette[.surfaceHigh].opacity(1 - openness)
 
-            if !isWide {
+            // Gone when small: even invisible, it would take the touches of what is below.
+            if !isWide, openness > 0 {
                 WatchPage()
                     .frame(width: size.width, height: max(size.height - insets.top - size.width * 9 / 16, 0))
                     .offset(y: insets.top + size.width * 9 / 16)
@@ -68,7 +69,14 @@ struct WatchScreen: View {
         }
         .frame(width: width, height: height, alignment: .topLeading)
         .clipShape(RoundedRectangle(cornerRadius: between(20, 0), style: .continuous))
-        .shadow(color: .black.opacity(0.25 * (1 - openness)), radius: 12, y: 4)
+        .contentShape(Rectangle())
+        // The shadow of a plain shape. One of the whole player would be drawn anew for
+        // every picture of the video.
+        .background {
+            RoundedRectangle(cornerRadius: between(20, 0), style: .continuous)
+                .fill(palette[.surfaceHigh])
+                .shadow(color: .black.opacity(0.25 * (1 - openness)), radius: 12, y: 4)
+        }
         .offset(x: between(12, 0), y: between(size.height - below - small - 8, 0))
         .offset(y: isThere ? 0 : 160)
         .onAppear {
@@ -120,10 +128,10 @@ struct WatchScreen: View {
     }
 }
 
-/// In full screen, the outer parts are for brightness and volume. Only the middle
-/// is for leaving, so that one swipe never does both.
+/// In full screen, the very edges are for brightness and volume. Everything else is
+/// for leaving, so that one swipe never does both.
 private enum Edges {
-    static func has(_ x: CGFloat, of width: CGFloat) -> Bool { x < width * 0.3 || x > width * 0.7 }
+    static func has(_ x: CGFloat, of width: CGFloat) -> Bool { x < width * 0.12 || x > width * 0.88 }
 }
 
 /// Turns the screen without anyone turning the phone.
@@ -168,11 +176,107 @@ private struct SmallControls: View {
         }
         .padding(.leading, 12)
         .padding(.trailing, 6)
-        .overlay(alignment: .bottomLeading) {
-            GeometryReader { area in
-                Capsule().fill(palette[.primary])
-                    .frame(width: area.size.width * (model.length > 0 ? model.seconds / model.length : 0), height: 3)
-                    .frame(maxHeight: .infinity, alignment: .bottom)
+        .overlay(alignment: .bottomLeading) { SmallProgress() }
+    }
+}
+
+/// Changes four times a second, so it is a view of its own: nothing else has to be
+/// made again with it.
+private struct SmallProgress: View {
+    @State private var model = PlayerModel.shared
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        GeometryReader { area in
+            Capsule().fill(palette[.primary])
+                .frame(width: area.size.width * (model.length > 0 ? model.seconds / model.length : 0), height: 3)
+                .frame(maxHeight: .infinity, alignment: .bottom)
+        }
+    }
+}
+
+/// What is being said. A view of its own for the same reason.
+private struct CaptionLine: View {
+    var isWide: Bool
+    var isRaised: Bool
+    @State private var model = PlayerModel.shared
+
+    var body: some View {
+        if let words = model.line {
+            Text(words)
+                .font(.google(isWide ? 20 : 15, .medium))
+                .multilineTextAlignment(.center)
+                .foregroundStyle(.white)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .padding(.horizontal, 40)
+                .frame(maxHeight: .infinity, alignment: .bottom)
+                .padding(.bottom, isRaised ? 70 : 12)
+                .allowsHitTesting(false)
+        }
+    }
+}
+
+private func clock(_ seconds: Double) -> String {
+    let all = Int(max(seconds, 0))
+    let (hours, minutes, rest) = (all / 3600, all / 60 % 60, all % 60)
+    return hours > 0 ? String(format: "%d:%02d:%02d", hours, minutes, rest) : String(format: "%d:%02d", minutes, rest)
+}
+
+/// The time and the bar.
+private struct Timeline: View {
+    var isWide: Bool
+    var isVisible: Bool
+    @Binding var dragged: Double?
+    var touched: () -> Void
+    @State private var model = PlayerModel.shared
+
+    private var marks: [WavyBar.Mark] {
+        guard model.length > 0 else { return [] }
+        return model.parts.map { part in
+            WavyBar.Mark(start: part.start / model.length, end: part.end / model.length, color: SkipKind.color(of: part.category))
+        }
+    }
+
+    private var gaps: [Double] {
+        guard model.length > 0, let chapters = model.page?.chapters else { return [] }
+        return chapters.dropFirst().map { $0.start / model.length }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text(model.isLive ? "Live" : "\(clock(dragged.map { $0 * model.length } ?? model.seconds)) / \(clock(model.length))")
+                    .font(.small.monospacedDigit())
+                    .padding(.leading, 10)
+                if let chapter = model.chapter { Text("· " + chapter.title).font(.small).lineLimit(1) }
+                Spacer()
+                Button {
+                    Turning.to(isWide ? .portrait : .landscapeRight)
+                    touched()
+                } label: {
+                    Image(systemName: isWide ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                        .font(.system(size: 18, weight: .semibold))
+                        .frame(width: 44, height: 44)
+                }
+                .buttonStyle(Soft(scale: 0.82))
+                .accessibilityLabel("Full screen")
+            }
+            if !model.isLive {
+                WavyBar(
+                    value: model.length > 0 ? min(model.seconds / model.length, 1) : 0,
+                    // No waves nobody sees
+                    isPlaying: model.isPlaying && !model.isWaiting && isVisible,
+                    marks: marks,
+                    gaps: gaps,
+                    seek: { model.seek(to: $0 * model.length) },
+                    dragged: {
+                        dragged = $0
+                        touched()
+                    }
+                )
+                .padding(.horizontal, 10)
             }
         }
     }
@@ -231,20 +335,6 @@ private struct Controls: View {
         .padding(.bottom, isShown ? 76 : 16)
     }
 
-    private func caption(_ words: String) -> some View {
-        Text(words)
-            .font(.google(isWide ? 20 : 15, .medium))
-            .multilineTextAlignment(.center)
-            .foregroundStyle(.white)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 4)
-            .background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .padding(.horizontal, 40)
-            .frame(maxHeight: .infinity, alignment: .bottom)
-            .padding(.bottom, isShown ? 70 : 12)
-            .allowsHitTesting(false)
-    }
-
     private func pill(_ words: String, _ icon: String) -> some View {
         Label(words, systemImage: icon)
             .font(.label.monospacedDigit())
@@ -269,7 +359,7 @@ private struct Controls: View {
                 .accessibilityHidden(!isVisible)
             if model.isWaiting, model.problem == nil { Loader(size: 60).allowsHitTesting(false) }
             if let jump { ring(jump) }
-            if let line = model.line { caption(line) }
+            CaptionLine(isWide: isWide, isRaised: isVisible)
             if model.isHeld { pill("2×", "forward.fill").frame(maxHeight: .infinity, alignment: .top).padding(.top, 14) }
             if let level { pill("\(Int(level.value * 100)) %", level.icon) }
             if let next = model.upNext { UpNext(item: next) } else { answers }
@@ -304,7 +394,7 @@ private struct Controls: View {
                 hideLater()
             }
             .gesture(
-                LongPressGesture(minimumDuration: 0.35)
+                LongPressGesture(minimumDuration: 0.5)
                     .sequenced(before: DragGesture(minimumDistance: 0))
                     .updating($isHolding) { touch, isHolding, _ in
                         if case .second(true, _) = touch { isHolding = true }
@@ -362,7 +452,7 @@ private struct Controls: View {
             VStack(spacing: 0) {
                 top
                 Spacer()
-                if model.problem == nil { bottom }
+                if model.problem == nil { Timeline(isWide: isWide, isVisible: isVisible, dragged: $dragged, touched: hideLater) }
             }
             .padding(.leading, isWide ? max(insets.leading, 16) : 6)
             .padding(.trailing, isWide ? max(insets.trailing, 16) : 6)
@@ -408,48 +498,6 @@ private struct Controls: View {
         }
     }
 
-    private var marks: [WavyBar.Mark] {
-        guard model.length > 0 else { return [] }
-        return model.parts.map { part in
-            WavyBar.Mark(start: part.start / model.length, end: part.end / model.length, color: SkipKind.color(of: part.category))
-        }
-    }
-
-    private var gaps: [Double] {
-        guard model.length > 0, let chapters = model.page?.chapters else { return [] }
-        return chapters.dropFirst().map { $0.start / model.length }
-    }
-
-    private var bottom: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text(model.isLive ? "Live" : "\(clock(dragged.map { $0 * model.length } ?? model.seconds)) / \(clock(model.length))")
-                    .font(.small.monospacedDigit())
-                    .padding(.leading, 10)
-                if let chapter = model.chapter { Text("· " + chapter.title).font(.small).lineLimit(1) }
-                Spacer()
-                round(isWide ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", "Full screen") {
-                    Turning.to(isWide ? .portrait : .landscapeRight)
-                }
-            }
-            if !model.isLive {
-                WavyBar(
-                    value: model.length > 0 ? min(model.seconds / model.length, 1) : 0,
-                    // No waves nobody sees
-                    isPlaying: model.isPlaying && !model.isWaiting && isVisible,
-                    marks: marks,
-                    gaps: gaps,
-                    seek: { model.seek(to: $0 * model.length) },
-                    dragged: {
-                        dragged = $0
-                        hideLater()
-                    }
-                )
-                .padding(.horizontal, 10)
-            }
-        }
-    }
-
     private func round(_ icon: String, _ name: String, action: @escaping () -> Void) -> some View {
         Button {
             action()
@@ -468,12 +516,6 @@ private struct Controls: View {
             try? await Task.sleep(for: .seconds(3))
             if !Task.isCancelled { withAnimation(Motion.effect) { isShown = false } }
         }
-    }
-
-    private func clock(_ seconds: Double) -> String {
-        let all = Int(max(seconds, 0))
-        let (hours, minutes, rest) = (all / 3600, all / 60 % 60, all % 60)
-        return hours > 0 ? String(format: "%d:%02d:%02d", hours, minutes, rest) : String(format: "%d:%02d", minutes, rest)
     }
 }
 

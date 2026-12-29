@@ -138,6 +138,7 @@ final class PlayerModel: NSObject {
 
     func retry() {
         guard let item else { return }
+        if seconds > 0 { startAt = seconds }
         Task {
             await YouTube.shared.forget(item.id)
             load(item)
@@ -162,6 +163,7 @@ final class PlayerModel: NSObject {
         starting?.cancel()
         (parts, offer, skipped, votes, upNext) = ([], nil, nil, nil, nil)
         (captions, caption, lines, kept, isHeld) = ([], nil, [], [], false)
+        chapter = nil
         watchingItem = []
         player.replaceCurrentItem(with: nil)
         (page, pageProblem, problem, history, playlists) = (nil, nil, nil, nil, nil)
@@ -294,6 +296,8 @@ final class PlayerModel: NSObject {
     }
 
     func seek(to time: Double) {
+        // A live video has no length, so this would end at its start.
+        guard !isLive else { return }
         // Whoever goes back doesn't want the next video yet.
         if upNext != nil { stayHere() }
         let time = min(max(time, 0), max(length - 0.2, 0))
@@ -355,6 +359,8 @@ final class PlayerModel: NSObject {
             MainActor.assumeIsolated {
                 guard let self, self.player.currentItem != nil, time.isNumeric, !self.isJumping else { return }
                 self.seconds = time.seconds
+                let chapter = self.page?.chapters.last { $0.start <= time.seconds + 0.5 }
+                if chapter != self.chapter { self.chapter = chapter }
                 self.jump()
                 self.report(isLast: false)
             }
@@ -550,7 +556,8 @@ final class PlayerModel: NSObject {
 
     var line: String? { lines.last { $0.start <= seconds }.flatMap { seconds < $0.end ? $0.words : nil } }
 
-    var chapter: Chapter? { page?.chapters.last { $0.start <= seconds + 0.5 } }
+    /// Kept instead of worked out: what shows it is only made again when it changes.
+    private(set) var chapter: Chapter?
 
     /// Twice as fast while a finger rests on the video.
     func hold(_ isHeld: Bool) {

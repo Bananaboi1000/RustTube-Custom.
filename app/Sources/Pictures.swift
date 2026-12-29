@@ -88,7 +88,7 @@ struct Picture: View {
             }
             .clipped()
             .task(id: address) {
-                image = nil
+                if image != nil { image = nil }
                 guard let address, Pictures.atHand(address, width: width * scale) == nil else { return }
                 let loaded = await Pictures.shared.picture(address, width: width * scale)
                 if !Task.isCancelled { withAnimation(.easeOut(duration: 0.18)) { image = loaded } }
