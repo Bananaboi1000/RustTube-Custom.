@@ -11,6 +11,7 @@ pub mod comments;
 pub mod feed;
 pub mod hls;
 pub mod json;
+pub mod plan;
 pub mod player;
 pub mod request;
 pub mod standing;
@@ -166,6 +167,12 @@ functions! {
 
     /// Captions in YouTube's `json3` form in, a list of [`words::Line`] out.
     rt_captions(input) { to(&words::captions(&json::read(input)?)) }
+
+    /// A list of [`words::Line`] in, a list of [`words::Pause`] out.
+    rt_pauses(input) { to(&words::pauses(&from::<Vec<words::Line>>(input)?)) }
+
+    /// [`plan::Wish`] in, the ids of the videos that fit out.
+    rt_plan(input) { to(&plan::plan(&from(input)?)) }
 
     /// A video's or channel's page asked for with the account in,
     /// [`standing::Standing`] out.

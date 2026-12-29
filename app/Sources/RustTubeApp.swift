@@ -9,7 +9,7 @@ struct RustTubeApp: App {
     @UIApplicationDelegateAdaptor private var delegate: AppDelegate
 
     var body: some Scene {
-        WindowGroup { Main().themed() }
+        WindowGroup { Main().modifier(Themed(isWindow: true)) }
     }
 }
 
@@ -20,6 +20,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         if let extra = Bundle.main.path(forResource: "RustTubeExtra", ofType: "dylib") { Trying.load(extra) }
         #endif
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+        PiP.shared.prepare()
         // Shakes hands with YouTube now, so the first video does not wait for it.
         Task { _ = await YouTube.shared.visitorCode() }
         Places.shared.askYouTube()
@@ -34,6 +35,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 }
 
 private struct Themed: ViewModifier {
+    /// Not one of the sheets.
+    var isWindow = false
     @State private var theme = ThemeStore.shared
     @State private var model = PlayerModel.shared
     @State private var router = Router.shared
@@ -44,10 +47,13 @@ private struct Themed: ViewModifier {
         let palette = isDark ? theme.dark : theme.light
         // The clock is above a black video then, so its letters have to be bright.
         // Left to itself, iOS sees to that on its own.
-        let isBright = theme.mode == .light && (model.item != nil && model.isOpen || router.tab == .shorts || router.paths[router.tab]?.last == .shorts)
+        let isBright = isWindow && theme.mode == .light && (model.item != nil && model.isOpen || router.tab == .shorts || router.paths[router.tab]?.last == .shorts)
         content
             .environment(\.palette, palette)
+            // Glass and icons go by this, and it has to fit to the colors.
+            .environment(\.colorScheme, isDark ? .dark : .light)
             .environment(\.isGlass, theme.style == .glass)
+            .environment(\.frost, theme.frost)
             .tint(palette[.primary])
             .preferredColorScheme(theme.mode == .system ? nil : theme.mode == .dark || isBright ? .dark : .light)
     }
@@ -88,7 +94,8 @@ private struct Main: View {
             .overlay(alignment: .topLeading) {
                 if model.item != nil {
                     // Measured from the corner of the screen, not of the safe area.
-                    WatchScreen(below: dock + gap, size: size, insets: insets)
+                    // It takes the place of the dock when that is gone.
+                    WatchScreen(below: router.isDockHidden ? gap : dock + gap, size: size, insets: insets)
                         .offset(x: -insets.leading, y: -insets.top)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
@@ -100,9 +107,9 @@ private struct Main: View {
                     .frame(height: dock)
                     .frame(maxWidth: 420)
                     .padding(.horizontal, 16)
-                    .offset(y: insets.bottom - gap + (isLarge ? dock + gap + 24 : 0))
+                    .offset(y: insets.bottom - gap + (isLarge || router.isDockHidden ? dock + gap + 24 : 0))
                     .animation(Motion.spatial, value: isLarge)
-                    .allowsHitTesting(!isLarge)
+                    .allowsHitTesting(!isLarge && !router.isDockHidden)
                     .accessibilityHidden(isLarge)
             }
         }
@@ -170,6 +177,8 @@ private struct TabPage: View {
         case .history: MineScreen(page: "history", title: "History")
         case .channels: MineScreen(page: "channels", title: "Subscribed channels")
         case .watching: WatchingPage()
+        case .lists: ListsPage()
+        case .habits: HabitsPage()
         case .look: LookPage()
         case .privacy: PrivacyPage()
         case .about: AboutPage()

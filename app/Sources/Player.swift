@@ -6,6 +6,7 @@ import MediaPlayer
 import Observation
 import RustTubeCore
 import SwiftUI
+import Translation
 
 @MainActor @Observable
 final class PlayerModel: NSObject {
@@ -36,7 +37,9 @@ final class PlayerModel: NSObject {
     var speed: Float = 1 {
         didSet {
             player.defaultRate = speed
+            isQuiet = false
             if isPlaying { player.rate = speed }
+            updateLockScreen()
         }
     }
 
@@ -48,6 +51,21 @@ final class PlayerModel: NSObject {
     private(set) var voices: [Voice] = []
     private(set) var voice: Voice?
     private var lines: [Line] = []
+    /// The same in another language, see `Features.second`.
+    private var secondLines: [Line] = []
+    /// What iOS should translate, for `Translating`.
+    private(set) var translation: TranslationSession.Configuration?
+    private(set) var toTranslate: [Line] = []
+    /// The translation didn't work out.
+    private(set) var secondFailed = false
+    @ObservationIgnored private var pauses: [Pause] = []
+    /// Nobody talks right now, so it plays faster.
+    private(set) var isQuiet = false
+    /// Where a video went on that was left some time ago.
+    private(set) var resumed: Double?
+    /// Someone has only so much time: after the queue nothing else starts.
+    private(set) var endsWithQueue = false
+    @ObservationIgnored private var hasHabits = false
 
     var queue: [Item] = []
     var loops = false
@@ -76,9 +94,17 @@ final class PlayerModel: NSObject {
     @ObservationIgnored private var history: History?
     /// Asks the account about the video that was just opened.
     @ObservationIgnored private var asking: Task<HistoryAddresses?, Never>?
-    @ObservationIgnored private var startAt = 0.0
+    /// Where the video should be once it is there, or nothing.
+    @ObservationIgnored private var startAt: Double?
+    /// To the second, because someone was watching right there. Otherwise a bit earlier is nice.
+    @ObservationIgnored private var isExact = false
+    /// Someone paused it, so it must not start by itself after loading again.
+    @ObservationIgnored private var staysPaused = false
+    /// "Where was I?", kept here because the page is made anew when the phone turns.
+    var recap: String?
+    var isRecapClosed = false
     /// Plays from where it should, so that jumps count from here on.
-    var isSettled: Bool { startAt == 0 && player.currentItem?.status == .readyToPlay }
+    var isSettled: Bool { startAt == nil && player.currentItem?.status == .readyToPlay }
     /// While it jumps, the player still tells the old time.
     @ObservationIgnored private var isJumping = false
     /// The second that was saved last.
@@ -126,7 +152,19 @@ final class PlayerModel: NSObject {
             return
         }
         if let item { before = Array((before + [item]).suffix(30)) }
+        // Whoever takes one out of the mix still has only so much time.
+        if !queue.contains(where: { $0.id == new.id }) { endsWithQueue = false }
         start(new, isOpen: true)
+    }
+
+    /// Plays all of them and then stops.
+    func play(mix: [Item]) {
+        guard let first = mix.first else { return }
+        let isThere = first.id == item?.id
+        open(first)
+        queue = Array(mix.dropFirst())
+        (endsWithQueue, loops) = (true, false)
+        if isThere, !isPlaying, !isWaiting { toggle() }
     }
 
     private func start(_ new: Item, isOpen: Bool) {
@@ -136,10 +174,12 @@ final class PlayerModel: NSObject {
         item = new
         queue.removeAll { $0.id == new.id }
         self.isOpen = isOpen
-        startAt = Places.shared.start(of: new) ?? 0
+        startAt = Places.shared.start(of: new)
+        resumed = startAt.flatMap { $0 > 120 ? $0 : nil }
+        (staysPaused, loops, isExact) = (false, false, false)
         askAccount(new.id)
         limit = Watching.shared.usualLimit
-        speed = Float(Watching.shared.usualSpeed)
+        speed = Float(Features.shared.habit(for: new.channel)?.speed ?? Watching.shared.usualSpeed)
         NotificationCenter.default.post(name: Door.videoChanged, object: nil)
         load(new)
         if Watching.shared.showsDislikes {
@@ -152,7 +192,7 @@ final class PlayerModel: NSObject {
             guard let address = new.thumbnail, let picture = await Pictures.shared.picture(address, width: 320) else { return }
             if item?.id == new.id {
                 ThemeStore.shared.follow(picture)
-                show(picture)
+                if !Features.shared.isSecret(new) { show(picture) }
             }
         }
     }
@@ -160,6 +200,7 @@ final class PlayerModel: NSObject {
     func retry() {
         guard let item else { return }
         if seconds > 0 { startAt = seconds }
+        staysPaused = false
         Task {
             await YouTube.shared.forget(item.id)
             load(item)
@@ -168,10 +209,11 @@ final class PlayerModel: NSObject {
 
     func close() {
         Smooth.shared.keep()
+        PiP.shared.close()
         leave()
         item = nil
         isOpen = false
-        (queue, before) = ([], [])
+        (queue, before, endsWithQueue) = ([], [], false)
         NotificationCenter.default.post(name: Door.videoChanged, object: nil)
         set(.never)
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
@@ -192,6 +234,9 @@ final class PlayerModel: NSObject {
         starting?.cancel()
         (votes, upNext, standing) = (nil, nil, nil)
         (captions, caption, lines, isHeld) = ([], nil, [], false)
+        (secondLines, toTranslate, translation, secondFailed) = ([], [], nil, false)
+        (pauses, isQuiet, resumed, hasHabits) = ([], false, nil, false)
+        (recap, isRecapClosed) = (nil, false)
         chapter = nil
         asking = nil
         watchingItem = []
@@ -199,7 +244,7 @@ final class PlayerModel: NSObject {
         (page, pageProblem, problem, history, playlists) = (nil, nil, nil, nil, nil)
         (voices, voice, loadedVideo) = ([], nil, nil)
         (renewing, renewedAt, renewals, hadPicture) = (nil, -100, 0, false)
-        (seconds, length, startAt, heights, ways) = (0, 0, 0, [], [])
+        (seconds, length, startAt, heights, ways) = (0, 0, nil, [], [])
         (isPlaying, isWaiting, hasEnded, isLive) = (false, false, false, false)
     }
 
@@ -233,14 +278,15 @@ final class PlayerModel: NSObject {
 
     /// YouTube knows to the second where the account stopped, maybe in another app.
     private func follow(to place: Double) {
-        let here = max(startAt, seconds)
+        let here = max(startAt ?? 0, seconds)
         guard let item, Watching.shared.goesOn, !isLive, place > 15, abs(place - here) > 10,
               place > here || !Places.shared.isFresh(item.id), length == 0 || place < length * 0.95,
               // Later it would only be a surprise.
               -opened.timeIntervalSinceNow < 10
         else { return }
         note("YouTube goes on at \(place)")
-        if player.currentItem?.status == .readyToPlay, startAt == 0 { seek(to: place) } else { startAt = place }
+        if place > 120 { resumed = place }
+        if player.currentItem?.status == .readyToPlay, startAt == nil { seek(to: place) } else { startAt = place }
     }
 
     private func loadVideo(_ id: String) async {
@@ -268,7 +314,14 @@ final class PlayerModel: NSObject {
     /// A video from a short list arrives without a channel. The page knows it.
     private func fill(_ id: String, from page: Watch) {
         guard item?.id == id else { return }
+        let wasKnown = item?.channel != nil
         if item?.channel?.id == nil || item?.channel?.avatar == nil { item?.channel = page.channel ?? item?.channel }
+        // Some lists don't say whose video it is. Then this is the first moment to know.
+        if !wasKnown {
+            if let own = Features.shared.habit(for: item?.channel)?.speed, Double(speed) == Watching.shared.usualSpeed { speed = Float(own) }
+            hasHabits = false
+            followHabits()
+        }
         learnStanding(id)
         updateLockScreen()
     }
@@ -326,6 +379,12 @@ final class PlayerModel: NSObject {
         heights = video.video.map(\.height)
         captions = video.captions
         (voices, voice, loadedVideo) = (video.voices, video.voice, loaded)
+        // New addresses, but the same captions
+        if let old = caption, let same = captions.first(where: { $0.language == old.language && $0.automatic == old.automatic && $0.name == old.name }), same != old {
+            if lines.isEmpty { show(same) } else { caption = same }
+        }
+        followHabits()
+        findPauses()
         note("reply: \(Self.shape(of: loaded.reply))")
         note("speaks \(video.voice?.id ?? "?") of \(video.voices.map { "\($0.id) \($0.name)" })")
         let theirs = video.hls.flatMap { URL(string: $0) }.map(Way.youtubes)
@@ -385,14 +444,20 @@ final class PlayerModel: NSObject {
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         try? AVAudioSession.sharedInstance().setActive(true)
         isJumping = false
-        if startAt > 0 {
+        if let startAt, startAt > 0 {
             // Before it loads anything, so that it doesn't load the start of the video
             // for nothing. Rather a bit earlier than missing something.
             let early = CMTime(seconds: 8, preferredTimescale: 600)
             next.seek(to: CMTime(seconds: startAt, preferredTimescale: 600), toleranceBefore: early, toleranceAfter: .zero, completionHandler: nil)
         }
         player.replaceCurrentItem(with: next)
-        note("opens another way, \(ways.count) left, from \(startAt)")
+        note("opens another way, \(ways.count) left, from \(startAt ?? 0)")
+        if staysPaused { player.pause() } else { go() }
+    }
+
+    /// Plays at the chosen speed. Every way to start goes through here.
+    private func go() {
+        (isQuiet, staysPaused) = (false, false)
         player.playImmediately(atRate: speed)
     }
 
@@ -401,12 +466,17 @@ final class PlayerModel: NSObject {
     func toggle() {
         if hasEnded {
             seek(to: 0)
-            player.playImmediately(atRate: speed)
+            go()
         } else if player.timeControlStatus == .paused {
-            player.playImmediately(atRate: speed)
+            go()
         } else {
-            player.pause()
+            pause()
         }
+    }
+
+    func pause() {
+        staysPaused = true
+        player.pause()
     }
 
     func seek(to time: Double) {
@@ -414,6 +484,14 @@ final class PlayerModel: NSObject {
         guard !isLive else { return }
         // Whoever goes back doesn't want the next video yet.
         if upNext != nil { stayHere() }
+        // Still loading: it goes there as soon as it can.
+        guard player.currentItem?.status == .readyToPlay else {
+            let time = length > 0 ? min(max(time, 0), max(length - 0.2, 0)) : max(time, 0)
+            (startAt, seconds, hasEnded, isExact) = (time, time, false, true)
+            jumps += 1
+            return
+        }
+        startAt = nil
         let time = min(max(time, 0), max(length - 0.2, 0))
         seconds = time
         hasEnded = false
@@ -438,7 +516,7 @@ final class PlayerModel: NSObject {
     func choose(_ height: Int?) {
         limit = height
         guard let item else { return }
-        startAt = seconds
+        reload()
         if let loadedVideo { return play(loadedVideo) }
         Task {
             if let loaded = try? await YouTube.shared.player(item.id), self.item?.id == item.id { play(loaded) }
@@ -448,8 +526,14 @@ final class PlayerModel: NSObject {
     /// Goes on in another language, only for this video.
     func choose(_ voice: Voice) {
         guard voice != self.voice, let loadedVideo, let other = Loaded(loadedVideo.reply, voice: voice.id) else { return }
-        if seconds > 0 { startAt = seconds }
+        reload()
         play(other)
+    }
+
+    /// The same video comes again, from here on, and paused if it was.
+    private func reload() {
+        if seconds > 0 { (startAt, isExact) = (seconds, true) }
+        if player.currentItem?.status == .readyToPlay { staysPaused = player.timeControlStatus == .paused }
     }
 
     /// A playlist YouTube made can have several languages, too.
@@ -472,7 +556,7 @@ final class PlayerModel: NSObject {
     // MARK: Watching the player
 
     private func watch() {
-        player.publisher(for: \.timeControlStatus).receive(on: RunLoop.main).sink { [weak self] status in
+        player.publisher(for: \.timeControlStatus).receive(on: DispatchQueue.main).sink { [weak self] status in
             guard let self, item != nil else { return }
             isPlaying = status != .paused
             note("is \(status.rawValue), waits for \(player.reasonForWaitingToPlay?.rawValue ?? "nothing"), at \(seconds)")
@@ -491,8 +575,9 @@ final class PlayerModel: NSObject {
 
         player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 4), queue: .main) { [weak self] time in
             MainActor.assumeIsolated {
-                guard let self, self.player.currentItem != nil, time.isNumeric, !self.isJumping, self.startAt == 0 else { return }
+                guard let self, self.player.currentItem != nil, time.isNumeric, !self.isJumping, self.startAt == nil else { return }
                 self.seconds = time.seconds
+                self.passQuickly()
                 let chapter = self.page?.chapters.last { $0.start <= time.seconds + 0.5 }
                 if chapter != self.chapter { self.chapter = chapter }
                 self.prepareNext()
@@ -501,7 +586,7 @@ final class PlayerModel: NSObject {
             }
         }
 
-        surface.playerLayer.publisher(for: \.isReadyForDisplay).receive(on: RunLoop.main).sink { [weak self] isReady in
+        surface.playerLayer.publisher(for: \.isReadyForDisplay).receive(on: DispatchQueue.main).sink { [weak self] isReady in
             guard let self, isReady != hasPicture else { return }
             if isReady {
                 note("shows the first picture")
@@ -516,8 +601,14 @@ final class PlayerModel: NSObject {
             report(isLast: true)
             keepPlace(isLeaving: true)
             // iOS stops a video nobody can see. Without a picture it is only
-            // sound, and that goes on. PiP of a tweak still shows it.
-            if Door.shared.keepsPicture?() != true { surface.playerLayer.player = nil }
+            // sound, and that goes on. PiP still shows it.
+            guard PiP.shared.keepsPicture || Door.shared.keepsPicture?() == true else { return surface.playerLayer.player = nil }
+            // It doesn't always open, for example when the phone is locked.
+            Task {
+                try? await Task.sleep(for: .seconds(1.5))
+                guard UIApplication.shared.applicationState == .background, !PiP.shared.isActive, Door.shared.keepsPicture?() != true else { return }
+                self.surface.playerLayer.player = nil
+            }
         }.store(in: &watching)
         center.publisher(for: UIApplication.willEnterForegroundNotification).sink { [weak self] _ in
             guard let self else { return }
@@ -528,7 +619,7 @@ final class PlayerModel: NSObject {
 
     private func watch(_ new: AVPlayerItem) {
         watchingItem = []
-        new.publisher(for: \.status).receive(on: RunLoop.main).sink { [weak self] status in
+        new.publisher(for: \.status).receive(on: DispatchQueue.main).sink { [weak self] status in
             guard let self, player.currentItem === new else { return }
             switch status {
             case .failed:
@@ -538,24 +629,26 @@ final class PlayerModel: NSObject {
             case .readyToPlay:
                 let duration = new.duration.seconds
                 if duration.isFinite, duration > 0 { length = duration }
-                if startAt > 0 {
-                    let place = startAt
-                    startAt = 0
+                // A paused one doesn't say so by itself.
+                if staysPaused { isWaiting = false }
+                if let place = startAt {
+                    startAt = nil
                     note("is ready at \(new.currentTime().seconds), wants \(place)")
-                    if abs(new.currentTime().seconds - place) > 10 { seek(to: place) }
+                    if abs(new.currentTime().seconds - place) > (isExact ? 0.7 : 10) { seek(to: place) }
+                    isExact = false
                 }
                 updateLockScreen()
             default: break
             }
         }.store(in: &watchingItem)
         NotificationCenter.default.publisher(for: AVPlayerItem.didPlayToEndTimeNotification, object: new)
-            .receive(on: RunLoop.main)
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.finish()
             }
             .store(in: &watchingItem)
         NotificationCenter.default.publisher(for: AVPlayerItem.failedToPlayToEndTimeNotification, object: new)
-            .receive(on: RunLoop.main)
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] message in
                 self?.note("broke off: \(message.userInfo ?? [:])")
                 if Self.isRefusal(message.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error) { self?.renew() }
@@ -563,7 +656,7 @@ final class PlayerModel: NSObject {
             }
             .store(in: &watchingItem)
         NotificationCenter.default.publisher(for: AVPlayerItem.newErrorLogEntryNotification, object: new)
-            .receive(on: RunLoop.main)
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 // Known long before the loaded part has been played.
                 if new.errorLog()?.events.last?.errorComment?.contains("HTTP 40") == true { self?.renew() }
@@ -571,7 +664,7 @@ final class PlayerModel: NSObject {
             .store(in: &watchingItem)
         #if DEBUG
         for name in [AVPlayerItem.newErrorLogEntryNotification, AVPlayerItem.newAccessLogEntryNotification, AVPlayerItem.playbackStalledNotification] {
-            NotificationCenter.default.publisher(for: name, object: new).receive(on: RunLoop.main).sink { [weak self] _ in
+            NotificationCenter.default.publisher(for: name, object: new).receive(on: DispatchQueue.main).sink { [weak self] _ in
                 let error = new.errorLog()?.events.last
                 let access = new.accessLog()?.events.last
                 self?.note(
@@ -640,21 +733,25 @@ final class PlayerModel: NSObject {
     /// Saved every few seconds and not only at the end: iOS and people end apps without
     /// a warning.
     private func keepPlace(isLeaving: Bool) {
-        guard let item, length > 0, !isLive, startAt == 0 else { return }
+        // When it broke off, `startAt` knows where.
+        guard let item, length > 0, !isLive, startAt == nil || isLeaving else { return }
         savedAt = seconds
-        Places.shared.keep(item, at: hasEnded ? length : seconds, of: length, isLeaving: isLeaving)
+        Places.shared.keep(item, at: hasEnded ? length : startAt ?? seconds, of: length, isLeaving: isLeaving)
     }
 
     // MARK: What comes next
 
     /// What was put in the queue comes first, then what YouTube suggests.
-    var next: Item? { queue.first ?? page?.next.blocks.flatMap(\.items).first { $0.kind == .video } }
+    var next: Item? {
+        if let first = queue.first { return first }
+        return endsWithQueue ? nil : page?.next.blocks.flatMap(\.items).first { $0.kind == .video && !Features.shared.hides($0) }
+    }
 
     private func finish() {
         report(isLast: true)
         if loops, sleep != .end {
             seek(to: 0)
-            player.playImmediately(atRate: speed)
+            go()
             return
         }
         hasEnded = true
@@ -680,13 +777,17 @@ final class PlayerModel: NSObject {
     }
 
     func playNext() {
-        guard let next, let item else { return }
+        guard let next, let item else { return stayHere() }
         before = Array((before + [item]).suffix(30))
         start(next, isOpen: isOpen)
     }
 
     func playPrevious() {
-        if seconds > 5 || before.isEmpty { seek(to: 0) } else { start(before.removeLast(), isOpen: isOpen) }
+        guard seconds <= 5, let last = before.popLast() else { return seek(to: 0) }
+        let current = item
+        start(last, isOpen: isOpen)
+        // It comes next again.
+        if let current, endsWithQueue || !queue.isEmpty { queue.insert(current, at: 0) }
     }
 
     func stayHere() {
@@ -715,24 +816,129 @@ final class PlayerModel: NSObject {
                 try? await Task.sleep(for: .milliseconds(200))
             }
             if !Task.isCancelled {
-                player.pause()
+                pause()
                 self.sleep = .never
             }
             player.volume = 1
         }
     }
 
+    /// Chosen by hand, so the channel keeps it.
+    func choose(speed: Float) {
+        self.speed = speed
+        Features.shared.remember(item?.channel) { $0.speed = Double(speed) }
+    }
+
     func choose(_ caption: Caption?) {
+        show(caption)
+        Features.shared.remember(item?.channel) { $0.captions = caption?.language ?? "" }
+    }
+
+    private func show(_ caption: Caption?) {
         self.caption = caption
         lines = []
+        loadSecond()
         guard let caption else { return }
         Task {
             let lines = await YouTube.shared.lines(caption)
-            if self.caption == caption { self.lines = lines }
+            guard self.caption == caption else { return }
+            self.lines = lines
+            // A track of its own is on its way already.
+            if track(in: Features.shared.second) == nil { loadSecond() }
         }
     }
 
-    var line: String? { lines.last { $0.start <= seconds }.flatMap { seconds < $0.end ? $0.words : nil } }
+    /// Once for each video: what someone chose for this channel before.
+    private func followHabits() {
+        guard !hasHabits, caption == nil, !captions.isEmpty, let wish = Features.shared.habit(for: item?.channel)?.captions else { return }
+        hasHabits = true
+        if !wish.isEmpty, let fits = track(in: wish) { show(fits) }
+    }
+
+    private func main(_ language: String) -> String { language.split(separator: "-").first.map(String.init) ?? "" }
+
+    /// Written by a person rather than by a computer.
+    private func track(in language: String) -> Caption? {
+        let fits = captions.filter { main($0.language) == main(language) }
+        return fits.first { $0.language == language && !$0.automatic } ?? fits.first { !$0.automatic } ?? fits.first
+    }
+
+    /// The captions that fit best to what is spoken.
+    private var spoken: Caption? { caption ?? track(in: language) ?? captions.first }
+
+    /// What is spoken. The captions a computer wrote know it best.
+    private var language: String { captions.first { $0.automatic }?.language ?? voice?.language ?? "" }
+
+    /// The own languages and the spoken one first: some videos have fifty.
+    var captionChoices: [Caption] {
+        let near = Set((Locale.preferredLanguages + [language, Features.shared.second]).map(main).filter { !$0.isEmpty })
+        return captions.filter { near.contains(main($0.language)) } + captions.filter { !near.contains(main($0.language)) }
+    }
+
+    /// Everything that is said, for searching and the recap.
+    func talk() async -> [Line] {
+        if caption != nil, !lines.isEmpty { return lines }
+        // The captions are only known once the video is.
+        for _ in 0..<20 where captions.isEmpty && isWaiting { try? await Task.sleep(for: .milliseconds(250)) }
+        guard let spoken else { return [] }
+        return await YouTube.shared.lines(spoken)
+    }
+
+    func loadSecond() {
+        (secondLines, toTranslate, translation, secondFailed) = ([], [], nil, false)
+        let wish = Features.shared.second
+        guard !wish.isEmpty, let caption, main(caption.language) != wish else { return }
+        if let own = track(in: wish) {
+            Task {
+                let lines = await YouTube.shared.lines(own)
+                if self.caption == caption, Features.shared.second == wish { secondLines = lines }
+            }
+        } else if !lines.isEmpty {
+            // What comes next first, and what was said before after that
+            let here = startAt ?? seconds
+            let cut = lines.firstIndex { $0.end > here } ?? 0
+            toTranslate = Array(lines[cut...] + lines[..<cut])
+            translation = TranslationSession.Configuration(
+                source: Locale.Language(identifier: caption.language), target: Locale.Language(identifier: wish)
+            )
+        }
+    }
+
+    func hear(translated line: Line) {
+        // An answer for a video that is gone
+        guard toTranslate.contains(where: { $0.start == line.start }), !secondLines.contains(where: { $0.start == line.start }) else { return }
+        secondLines.append(line)
+    }
+
+    func failTranslating() { secondFailed = true }
+
+    var line: Line? { lines.last { $0.start <= seconds }.flatMap { seconds < $0.end ? $0 : nil } }
+    var secondLine: Line? { secondLines.filter { $0.start <= seconds && seconds < $0.end }.max { $0.start < $1.start } }
+
+    // MARK: Silence
+
+    func findPauses() {
+        pauses = []
+        // Those a computer wrote say when every word ends.
+        guard Features.shared.skipsSilence, !isLive, let id = item?.id, let track = captions.first(where: \.automatic) ?? spoken else { return }
+        Task {
+            let lines = await YouTube.shared.lines(track)
+            guard item?.id == id, Features.shared.skipsSilence, let input = try? JSONEncoder().encode(lines) else { return }
+            pauses = Core.value(rt_pauses, input) ?? []
+            note("found \(pauses.count) pauses")
+        }
+    }
+
+    private func passQuickly() {
+        let isQuiet = !isHeld && pauses.contains { $0.start <= seconds && seconds < $0.end }
+        guard isQuiet != self.isQuiet else { return }
+        self.isQuiet = isQuiet
+        guard isPlaying, !isHeld else { return }
+        // Not everything can be played faster than twice as fast.
+        let most: Float = player.currentItem?.canPlayFastForward == true ? 3 : 2
+        player.rate = isQuiet ? max(min(speed * 2.5, most), speed) : speed
+        updateLockScreen()
+    }
 
     /// Kept instead of worked out: what shows it is only made again when it changes.
     private(set) var chapter: Chapter?
@@ -742,6 +948,7 @@ final class PlayerModel: NSObject {
         guard isHeld != self.isHeld, isPlaying || !isHeld else { return }
         withAnimation(Motion.spatialFast) { self.isHeld = isHeld }
         if isPlaying { player.rate = isHeld ? 2 : speed }
+        updateLockScreen()
     }
 
     // MARK: History
@@ -753,7 +960,7 @@ final class PlayerModel: NSObject {
         let play = String((0..<16).map { _ in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_".randomElement()! })
         Task {
             guard let addresses = await asking.value, let key = try? await Account.shared.key(),
-                  self.item?.id == item.id, history == nil
+                  self.item?.id == item.id, history == nil, Account.shared.keepsHistory
             else { return }
             history = History(addresses: addresses, play: play, from: seconds)
             await YouTube.shared.report(addresses.started, play: play, from: seconds, seconds: seconds, started: true, key: key)
@@ -762,7 +969,7 @@ final class PlayerModel: NSObject {
 
     /// Once a minute is enough for YouTube to know where to go on.
     private func report(isLast: Bool) {
-        guard let history, isLast || -history.last.timeIntervalSinceNow > 60, seconds > 1 else { return }
+        guard let history, Account.shared.keepsHistory, isLast || -history.last.timeIntervalSinceNow > 60, seconds > 1 else { return }
         // Said already
         guard abs(seconds - history.from) > 1 else { return }
         self.history?.last = Date()
@@ -791,8 +998,8 @@ final class PlayerModel: NSObject {
                 }
             }
         }
-        on(center.playCommand) { model, _ in model.player.playImmediately(atRate: model.speed) }
-        on(center.pauseCommand) { model, _ in model.player.pause() }
+        on(center.playCommand) { model, _ in if model.hasEnded { model.toggle() } else { model.go() } }
+        on(center.pauseCommand) { model, _ in model.pause() }
         on(center.togglePlayPauseCommand) { model, _ in model.toggle() }
         center.skipForwardCommand.preferredIntervals = [10]
         center.skipBackwardCommand.preferredIntervals = [10]
@@ -805,15 +1012,18 @@ final class PlayerModel: NSObject {
         }
     }
 
-    private func updateLockScreen() {
+    func updateLockScreen() {
         guard let item else { return }
+        // The length can tell how a match ends.
+        let isSecret = Features.shared.isSecret(item)
         var info = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? [:]
-        info[MPMediaItemPropertyTitle] = item.title
+        info[MPMediaItemPropertyTitle] = Features.shared.title(of: item)
         info[MPMediaItemPropertyArtist] = item.channel?.name
-        info[MPMediaItemPropertyPlaybackDuration] = isLive ? nil : length
+        info[MPMediaItemPropertyPlaybackDuration] = isLive || isSecret ? nil : length
+        if isSecret { info[MPMediaItemPropertyArtwork] = nil }
         info[MPNowPlayingInfoPropertyIsLiveStream] = isLive
         info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = seconds
-        info[MPNowPlayingInfoPropertyPlaybackRate] = isPlaying ? Double(speed) : 0
+        info[MPNowPlayingInfoPropertyPlaybackRate] = isPlaying ? Double(player.rate) : 0
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
     }
 

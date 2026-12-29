@@ -83,9 +83,6 @@ jobs:
           path: build/RustTube-with-extra-simulator.tar.gz
           archive: false
 
-      - name: Take pictures
-        run: ./tools/pictures.sh build/sim/Build/Products/Debug-iphonesimulator/RustTube.app build/pictures
-
       - name: Build the IPA
         run: |
           set -o pipefail
@@ -94,6 +91,8 @@ jobs:
             -derivedDataPath build/phone CODE_SIGNING_ALLOWED=NO build | tee build/phone.log | grep -E 'error:|BUILD' || (tail -60 build/phone.log; exit 1)
           mkdir -p build/ipa/Payload
           cp -R build/phone/Build/Products/Release-iphoneos/RustTube.app build/ipa/Payload/
+          # Which files it was made from, for the Publish button. The same after a merge.
+          plutil -replace RustTubeSource -string "$(git rev-parse 'HEAD^{tree}')" build/ipa/Payload/RustTube.app/Info.plist
           (cd build/ipa && zip -qry ../RustTube.ipa Payload)
           ls -lh build/RustTube.ipa
 
@@ -101,6 +100,9 @@ jobs:
         with:
           path: build/RustTube.ipa
           archive: false
+
+      - name: Take pictures
+        run: ./tools/pictures.sh build/sim/Build/Products/Debug-iphonesimulator/RustTube.app build/pictures
 
       - uses: actions/upload-artifact@v7
         if: always()

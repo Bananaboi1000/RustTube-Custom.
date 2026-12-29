@@ -105,10 +105,19 @@ final class Account {
             // Google then throws the key away as well.
             Task { _ = try? await YouTube.shared.signIn(Ask(ask: "revoke", refresh: refresh)) }
         }
+        forget()
+    }
+
+    /// Everything of the account goes, whoever ended it.
+    private func forget() {
+        // A new key on its way must not bring the account back.
+        refreshing?.cancel()
+        refreshing = nil
         saved = nil
         Keychain.delete()
         HomeStore.forgetSaved()
         Places.shared.forgetAccount()
+        Task { await Pictures.shared.forget() }
         withAnimation(Motion.spatial) { state = .signedOut }
     }
 
@@ -122,20 +131,26 @@ final class Account {
         if let refreshing { return try await refreshing.value }
         let task = Task { try await refresh(saved) }
         refreshing = task
-        defer { refreshing = nil }
+        defer { if refreshing == task { refreshing = nil } }
         return try await task.value
+    }
+
+    /// YouTube refused a key that should still work, so another one is needed.
+    func key(insteadOf old: String) async throws -> String {
+        if saved?.access == old { saved?.until = .distantPast }
+        return try await key()
     }
 
     private func refresh(_ old: Saved) async throws -> String {
         let ask = Ask(ask: "refresh", app: old.app.id, secret: old.app.secret, refresh: old.refresh)
         let reply = try await YouTube.shared.signIn(ask)
+        // Signed out meanwhile, or in with another account
+        guard saved?.refresh == old.refresh else { throw Problem.signedOut }
         guard let key: SignInKey = Core.value(rt_key, reply) else { throw Problem.unreadable }
         guard key.is == .ready, let access = key.access else {
             // Google can also be out of order for a moment. That is no reason to sign out.
             guard key.is == .gone else { throw Problem.unreadable }
-            saved = nil
-            Keychain.delete()
-            state = .signedOut
+            forget()
             throw Problem.signedOut
         }
         keep(Saved(app: old.app, refresh: key.refresh ?? old.refresh, access: access, until: Self.end(of: key)))

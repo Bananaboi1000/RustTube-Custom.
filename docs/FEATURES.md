@@ -38,7 +38,7 @@ Hide AI channels, mixes, live videos, playables and members-only videos. Pure bl
 - **Cleaning up Google's app**, a large part of all settings: Premium prompts, Cast, Clip, Thanks, Remix, end screens, watermarks, surveys, update prompts. RustTube never had them.
 - **Repairs of Google's app:** playback fixes, version tricks, sign-in fixes for changed apps.
 - **Pretending to be Premium.**
-- **Downloads, SponsorBlock and PiP** are not in the app. The tweak [RustTube Extra](https://github.com/TrapNewz/RustTube-Extra) adds SponsorBlock and PiP to RustTube, through `app/Sources/Door.swift`, and all three to Google's app. The owner decided this.
+- **Downloads and SponsorBlock** are not in the app. The tweak [RustTube Extra](https://github.com/TrapNewz/RustTube-Extra) adds SponsorBlock to RustTube, through `app/Sources/Door.swift`, and both to Google's app. The owner decided this.
 
 ## Thanks for the data
 

@@ -2,6 +2,24 @@
 
 The button "Publish" on GitHub shows the part of the current version.
 
+## 0.3.3
+
+- "I have 20 minutes": the clock on Home makes a mix that fits your time
+- PiP is part of the app now, no tweak needed
+- Folders for subscriptions
+- Second captions in another language, tap them to hear a sentence again
+- Search inside a video for a word
+- Every channel remembers its speed and captions
+- Skip silence
+- Hide videos by words in their title, and no spoilers from channels you choose
+- "Where was I?", a short recap when you go on with a video (needs Apple Intelligence)
+- A slider for how clear the glass is
+- The dock hides while you scroll down (You > Look > Dock)
+- Sorted settings
+- Shorts can't get stuck between two videos anymore, and the keyboard of Search stays in Search
+- Views and dates on channel pages
+- About 50 bugs fixed: lists that stopped loading, lost places after changing the quality, videos that started by themselves, the wrong time on the lock screen, and many more
+
 ## 0.3.2
 
 - New theme Liquid Glass, under You > Look > Theme. Real glass needs iOS 26 or newer, older iOS shows frosted glass

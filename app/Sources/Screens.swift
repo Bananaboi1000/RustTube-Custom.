@@ -31,6 +31,8 @@ final class Router {
         case history
         case channels
         case watching
+        case lists
+        case habits
         case look
         case privacy
         case about
@@ -39,8 +41,43 @@ final class Router {
         case shorts
     }
 
-    var tab = Tab.home
-    var paths: [Tab: [Place]] = [:]
+    var tab = Tab.home { didSet { showDock() } }
+    var paths: [Tab: [Place]] = [:] { didSet { showDock() } }
+
+    // MARK: The dock
+
+    /// Out of the way while someone scrolls down.
+    private(set) var isDockHidden = false
+    var hidesDock = UserDefaults.standard.object(forKey: "hidesDock") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(hidesDock, forKey: "hidesDock")
+            showDock()
+        }
+    }
+    /// Where the scrolling turned around last.
+    @ObservationIgnored private var turn = 0.0
+    @ObservationIgnored private var goesDown = false
+
+    func showDock() { setDock(hidden: false) }
+
+    private func setDock(hidden: Bool) {
+        guard hidden != isDockHidden else { return }
+        Smooth.shared.keep()
+        withAnimation(Motion.spatial) { isDockHidden = hidden }
+    }
+
+    /// `end` is how far the list can be scrolled. Past both ends it only bounces.
+    func scrolled(from old: Double, to new: Double, end: Double) {
+        guard hidesDock, !UIAccessibility.isVoiceOverRunning else { return }
+        if new < 40 { return showDock() }
+        guard new < end, new != old else { return }
+        if (new > old) != goesDown {
+            goesDown = new > old
+            turn = old
+        }
+        // A bit of a way first, so that a resting finger does nothing.
+        if goesDown, new - turn > 36 { setDock(hidden: true) } else if !goesDown, turn - new > 24 { showDock() }
+    }
 
     /// Shorts have a tab only for people who want one.
     var hasShorts = UserDefaults.standard.bool(forKey: "shortsTab") {
@@ -71,6 +108,8 @@ final class ListModel {
     private(set) var isLoading = false
     private(set) var problem: String?
     @ObservationIgnored private var loading: Task<Void, Never>?
+    /// The next part didn't come. It is only asked for again when someone wants it.
+    private(set) var hasStopped = false
     @ObservationIgnored private var isLoadingMore = false
 
     /// `keeps` leaves what is there until the new list has come.
@@ -79,6 +118,7 @@ final class ListModel {
         if !keeps { feed = Feed() }
         isLoading = true
         problem = nil
+        hasStopped = false
         loading = Task {
             do {
                 let new = try await work()
@@ -88,6 +128,8 @@ final class ListModel {
             } catch is CancellationError {
                 return
             } catch {
+                // The next list is loading already, and this was the old one.
+                guard !Task.isCancelled else { return }
                 problem = error.localizedDescription
             }
             isLoading = false
@@ -96,14 +138,16 @@ final class ListModel {
 
     func wait() async { await loading?.value }
 
-    func more(kind: String, account: Bool = false) {
+    func more(kind: String, account: Bool = false, change: @escaping (Feed) -> Feed = { $0 }) {
         guard let token = feed.more, !isLoadingMore else { return }
         isLoadingMore = true
+        hasStopped = false
         Task {
             defer { isLoadingMore = false }
             let key = account ? try? await Account.shared.key() : nil
-            guard let next = try? await YouTube.shared.more(token, kind: kind, key: key), feed.more == token else { return }
-            feed.add(next)
+            let next = try? await YouTube.shared.more(token, kind: kind, key: key)
+            guard feed.more == token else { return }
+            if let next { feed.add(change(next)) } else { hasStopped = true }
         }
     }
 }
@@ -119,6 +163,7 @@ final class HomeStore {
     let list = ListModel()
     /// Nothing stands for the person's own recommendations.
     private(set) var topic: String?
+    @ObservationIgnored private var hasBegun = false
 
     private nonisolated static let file = URL.cachesDirectory.appending(path: "home.json")
 
@@ -137,6 +182,13 @@ final class HomeStore {
         guard topic != self.topic || list.feed.isEmpty else { return }
         self.topic = topic
         load()
+    }
+
+    /// Once for each start. Coming back from a channel must not throw away the place.
+    func begin() {
+        guard !hasBegun else { return }
+        hasBegun = true
+        load(keeps: true)
     }
 
     func load(keeps: Bool = false) {
@@ -158,12 +210,14 @@ final class HomeStore {
 struct HomeScreen: View {
     @State private var store = HomeStore.shared
     @State private var account = Account.shared
+    @State private var features = Features.shared
+    @State private var hasTime = false
     @Environment(\.palette) private var palette
 
     var body: some View {
         FeedList(
             // Loading from the first moment on, so that the page is never just empty.
-            feed: store.list.feed, isLoading: store.list.problem == nil, problem: store.list.problem,
+            feed: store.list.feed, isLoading: store.list.problem == nil, problem: store.list.problem, filters: true, hasStopped: store.list.hasStopped,
             retry: { store.load() }, more: { store.more() }
         ) {
             VStack(alignment: .leading, spacing: 14) {
@@ -177,7 +231,7 @@ struct HomeScreen: View {
             store.load(keeps: true)
             await store.list.wait()
         }
-        .task { if !store.list.isLoading { store.load(keeps: true) } }
+        .task { store.begin() }
         .onChange(of: account.isSignedIn) {
             store.open(nil)
             store.load()
@@ -197,9 +251,18 @@ struct HomeScreen: View {
                     .paper(palette[.surfaceHigh], in: Capsule(), presses: true)
             }
             .buttonStyle(Soft())
+            if features.isOn(.time) {
+                Button { hasTime = true } label: { Image(systemName: "clock").font(.system(size: 18, weight: .semibold)) }
+                    .buttonStyle(MaterialButton(height: 50, icon: true))
+                    .accessibilityLabel("I have some minutes")
+            }
         }
+        .glassGroup(12)
         .padding(.horizontal, 16)
         .padding(.top, 8)
+        .sheet(isPresented: $hasTime) {
+            TimeSheet().themed().presentationDetents([.fraction(0.7), .large]).presentationDragIndicator(.visible).presentationCornerRadius(32)
+        }
     }
 
     private var chips: some View {
@@ -226,6 +289,7 @@ struct SearchScreen: View {
     @State private var suggestions: [String] = []
     @AppStorage("searches") private var saved = ""
     @FocusState private var isTyping: Bool
+    @State private var router = Router.shared
     @Environment(\.palette) private var palette
     @Environment(\.bottomRoom) private var bottomRoom
 
@@ -238,8 +302,11 @@ struct SearchScreen: View {
             if isTyping || asked.isEmpty { proposals } else { results }
         }
         .background { Ground().ignoresSafeArea() }
-        .onAppear { if asked.isEmpty { isTyping = true } }
-        .task(id: words) {
+        .onAppear { if asked.isEmpty, router.tab == .search { isTyping = true } }
+        // The keyboard comes a moment after the tab. Whoever is on another one by then must not get it there.
+        .onChange(of: router.tab) { if router.tab != .search { isTyping = false } }
+        .onChange(of: isTyping) { if isTyping, router.tab != .search { isTyping = false } }
+        .task(id: "\(isTyping) \(words)") {
             guard isTyping, !words.isEmpty else {
                 suggestions = []
                 return
@@ -259,6 +326,7 @@ struct SearchScreen: View {
                 .font(.words)
                 .foregroundStyle(palette[.onSurface])
                 .focused($isTyping)
+                .disabled(router.tab != .search)
                 .submitLabel(.search)
                 .autocorrectionDisabled()
                 .onSubmit { search(words) }
@@ -315,7 +383,7 @@ struct SearchScreen: View {
 
     private var results: some View {
         FeedList(
-            feed: list.feed, isLoading: list.isLoading, problem: list.problem,
+            feed: list.feed, isLoading: list.isLoading, problem: list.problem, hasStopped: list.hasStopped,
             retry: { search(asked) }, more: { list.more(kind: "searchmore") }
         ) { Color.clear.frame(height: 0) }
     }
@@ -339,16 +407,49 @@ struct MineScreen: View {
     var title: String
     @State private var list = ListModel()
     @State private var account = Account.shared
+    @State private var features = Features.shared
+    @State private var folder: UUID?
+    /// How often it looked further for a folder without finding enough.
+    @State private var looked = 0
     @Environment(\.palette) private var palette
+
+    private var hasFolders: Bool { page == "subscriptions" && account.isSignedIn && features.isOn(.folders) }
+    private var chosen: Features.Folder? { hasFolders ? features.folders.first { $0.id == folder } : nil }
+
+    private var feed: Feed {
+        guard let chosen else { return list.feed }
+        var feed = list.feed
+        feed.blocks = feed.blocks.compactMap { block in
+            var block = block
+            block.items.removeAll { !chosen.has($0) }
+            return block.items.isEmpty ? nil : block
+        }
+        return feed
+    }
+
+    /// Channels of a folder can be rare in the list, so it reads on until there are some.
+    private func lookFurther() {
+        guard chosen != nil, looked < 12, list.feed.more != nil, feed.blocks.flatMap(\.items).count < 8 else { return }
+        looked += 1
+        list.more(kind: "minemore", account: true)
+    }
+
+    private var problem: String? {
+        guard account.isSignedIn else { return nil }
+        if let problem = list.problem { return problem }
+        if chosen != nil, feed.isEmpty, list.hasStopped { return "No connection to YouTube. Check your internet and try again." }
+        return chosen != nil && !list.feed.isEmpty && feed.isEmpty && (list.feed.more == nil || looked >= 12) ? "No new videos in this folder." : nil
+    }
 
     var body: some View {
         FeedList(
-            feed: list.feed, isLoading: list.isLoading, problem: account.isSignedIn ? list.problem : nil,
+            feed: feed, isLoading: list.isLoading || chosen != nil, problem: problem, filters: page == "subscriptions", hasStopped: list.hasStopped,
             retry: { load() }, more: { list.more(kind: "minemore", account: true) }
         ) {
             VStack(alignment: .leading, spacing: 16) {
                 Text(title).font(.headline1).foregroundStyle(palette[.onSurface]).accessibilityAddTraits(.isHeader)
                 if !account.isSignedIn { SignInCard() }
+                if hasFolders { FolderChips(chosen: $folder).padding(.horizontal, -16) }
             }
             .padding(.horizontal, 16)
             .padding(.top, 12)
@@ -357,10 +458,16 @@ struct MineScreen: View {
             load(keeps: true)
             await list.wait()
         }
+        .onChange(of: chosen) {
+            looked = 0
+            lookFurther()
+        }
+        .onChange(of: list.feed.more) { lookFurther() }
         .task(id: account.isSignedIn) { if account.isSignedIn, list.feed.isEmpty { load() } else if !account.isSignedIn { list.feed = Feed() } }
     }
 
     private func load(keeps: Bool = false) {
+        looked = 0
         list.load(keeps: keeps) { [page] in try await YouTube.shared.mine(page, key: Account.shared.key()) }
     }
 }
@@ -371,12 +478,13 @@ struct ChannelScreen: View {
     @State private var account = Account.shared
     /// Nothing until YouTube has told.
     @State private var isSubscribed: Bool?
+    @State private var features = Features.shared
     @Environment(\.palette) private var palette
 
     var body: some View {
         FeedList(
-            feed: list.feed, isLoading: list.isLoading, problem: list.problem,
-            retry: { load() }, more: { list.more(kind: "browsemore") }
+            feed: list.feed, isLoading: list.isLoading, problem: list.problem, hasStopped: list.hasStopped,
+            retry: { load() }, more: { list.more(kind: "browsemore", change: named) }
         ) {
             VStack(spacing: 12) {
                 Avatar(channel: channel, size: 96)
@@ -394,6 +502,14 @@ struct ChannelScreen: View {
                         .disabled(isSubscribed == nil)
                         .animation(Motion.spatialFast, value: isOn)
                         .sensoryFeedback(.success, trigger: isOn)
+                }
+                if features.isOn(.spoilers) {
+                    let isSecret = features.isSecret(channel)
+                    Button { withAnimation(Motion.spatial) { features.setSecret(channel, !isSecret) } } label: {
+                        Label("No spoilers", systemImage: isSecret ? "eye.slash.fill" : "eye.slash")
+                    }
+                    .buttonStyle(MaterialButton(height: 36, isOn: isSecret))
+                    .accessibilityAddTraits(isSecret ? .isSelected : [])
                 }
             }
             .frame(maxWidth: .infinity)
@@ -426,10 +542,14 @@ struct ChannelScreen: View {
 
     private func load() {
         guard let id = channel.id else { return }
-        let channel = channel
-        list.load {
-            var feed = try await YouTube.shared.channel(id)
-            // On a channel's own page YouTube leaves the channel out.
+        let named = named
+        list.load { named(try await YouTube.shared.channel(id)) }
+    }
+
+    /// On a channel's own page YouTube leaves the channel out.
+    private var named: (Feed) -> Feed {
+        { [channel] feed in
+            var feed = feed
             for block in feed.blocks.indices {
                 for item in feed.blocks[block].items.indices where feed.blocks[block].items[item].kind != .channel {
                     feed.blocks[block].items[item].channel = channel
@@ -447,12 +567,12 @@ struct PlaylistScreen: View {
 
     var body: some View {
         FeedList(
-            feed: list.feed, isLoading: list.isLoading, problem: list.problem,
+            feed: list.feed, isLoading: list.isLoading, problem: list.problem, hasStopped: list.hasStopped,
             retry: { load() }, more: { list.more(kind: "browsemore") }
         ) {
             VStack(alignment: .leading, spacing: 6) {
-                Text(item.title).font(.headline1).foregroundStyle(palette[.onSurface])
-                Text([item.channel?.name, item.length].compactMap { $0 }.joined(separator: " · "))
+                Text(Features.shared.title(of: item)).font(.headline1).foregroundStyle(palette[.onSurface])
+                Text([item.channel?.name, Features.shared.isSecret(item) ? nil : item.length].compactMap { $0 }.joined(separator: " · "))
                     .font(.words)
                     .foregroundStyle(palette[.onSurfaceVariant])
             }

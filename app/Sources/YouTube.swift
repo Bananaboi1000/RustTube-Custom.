@@ -118,11 +118,17 @@ actor YouTube {
 
     // MARK: Sending
 
-    func send(_ ask: Ask) async throws -> Data {
+    func send(_ ask: Ask, isAgain: Bool = false) async throws -> Data {
         guard let question = try? JSONEncoder().encode(ask),
               let request = Self.request(for: question)
         else { throw ask.key == nil && ask.page != nil ? Problem.signedOut : Problem.unreadable }
-        return try await load(request)
+        do {
+            return try await load(request)
+        } catch Problem.refused(401) where ask.key != nil && !isAgain {
+            var again = ask
+            again.key = try await Account.shared.key(insteadOf: ask.key ?? "")
+            return try await send(again, isAgain: true)
+        }
     }
 
     private static func request(for question: Data) -> URLRequest? {
@@ -248,6 +254,8 @@ actor YouTube {
                 if let reply { all.append(reply) }
             }
         }
+        // Something else was wanted meanwhile. That is no missing connection.
+        try Task.checkCancellation()
         guard let list = try? JSONEncoder().encode(watched), !replies.isEmpty else { throw Problem.offline }
         var input = Data()
         for part in [list] + replies {
@@ -294,9 +302,15 @@ actor YouTube {
     private func pageTask(_ video: String) -> Task<Watch, Error> {
         if let kept = pages[video], kept.isFresh { return kept.task }
         let task = Task {
-            let reply = try await send(Ask(ask: "watch", video: video))
-            guard let page: Watch = Core.value(rt_watch, reply) else { throw Problem.unreadable }
-            return page
+            do {
+                let reply = try await send(Ask(ask: "watch", video: video))
+                guard let page: Watch = Core.value(rt_watch, reply) else { throw Problem.unreadable }
+                return page
+            } catch {
+                // Kept, it would still fail when the internet is back.
+                pages[video] = nil
+                throw error
+            }
         }
         pages = pages.filter { $0.value.isFresh }
         pages[video] = Kept(task: task)
@@ -306,10 +320,17 @@ actor YouTube {
     private func playerTask(_ video: String) -> Task<Loaded, Error> {
         if let kept = players[video], kept.isFresh { return kept.task }
         let task = Task {
-            let reply = try await send(Ask(ask: "player", video: video, visitor: await visitorCode()))
-            guard let loaded = Loaded(reply, voice: Voice.wish) else { throw Problem.unreadable }
+            let loaded: Loaded
+            do {
+                let reply = try await send(Ask(ask: "player", video: video, visitor: await visitorCode()))
+                guard let new = Loaded(reply, voice: Voice.wish) else { throw Problem.unreadable }
+                if let problem = new.player.problem { throw Problem.youtube(problem) }
+                loaded = new
+            } catch {
+                players[video] = nil
+                throw error
+            }
             let player = loaded.player
-            if let problem = player.problem { throw Problem.youtube(problem) }
             if !player.live {
                 if let video = first(of: player) { _ = indexTask(video) }
                 if let sound = player.audio { _ = indexTask(sound) }

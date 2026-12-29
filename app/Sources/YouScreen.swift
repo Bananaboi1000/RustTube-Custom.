@@ -21,13 +21,16 @@ struct YouScreen: View {
                 } else {
                     SignInCard()
                 }
-                Rows(title: "Settings") {
-                    row("Watching", "play.rectangle", .watching)
-                    row("Look", "paintpalette", .look)
-                    if let name = door.name { row(name, "puzzlepiece.extension", .extra) }
-                    row("Privacy", "hand.raised", .privacy)
-                    row("Updates", "arrow.down.circle", .updates)
-                    row("About RustTube", "info.circle", .about)
+                Rows(title: "Videos") {
+                    row("Watching", "play.rectangle", .watching, "PiP, captions, language, quality")
+                    row("Lists and Shorts", "rectangle.stack", .lists, "Time mix, folders, hidden words, no spoilers")
+                    if let name = door.name { row(name, "puzzlepiece.extension", .extra, "SponsorBlock") }
+                }
+                Rows(title: "App") {
+                    row("Look", "paintpalette", .look, "Theme, color, dock, animation")
+                    row("Privacy", "hand.raised", .privacy, "History, and who gets to know what")
+                    row("Updates", "arrow.down.circle", .updates, "Version \(Updates.mine)")
+                    row("About RustTube", "info.circle", .about, "Code, tweak, thanks")
                 }
                 if account.isSignedIn {
                     Button("Sign out") { account.signOut() }.buttonStyle(MaterialButton())
@@ -36,14 +39,15 @@ struct YouScreen: View {
             .padding(16)
             .padding(.bottom, bottomRoom)
         }
+        .movesDock()
         .background { Ground().ignoresSafeArea() }
     }
 
-    private func row(_ name: String, _ icon: String, _ place: Router.Place) -> some View {
+    private func row(_ name: String, _ icon: String, _ place: Router.Place, _ words: String? = nil) -> some View {
         Button { Router.shared.show(place) } label: {
             HStack(spacing: 16) {
                 Image(systemName: icon).font(.system(size: 19)).foregroundStyle(palette[.primary]).frame(width: 28)
-                Text(name).font(.title2).foregroundStyle(palette[.onSurface])
+                if let words { Explained(name: name, words: words) } else { Text(name).font(.title2).foregroundStyle(palette[.onSurface]) }
                 Spacer()
                 Image(systemName: "chevron.right").font(.system(size: 13, weight: .bold)).foregroundStyle(palette[.outline])
             }
@@ -152,6 +156,7 @@ struct Page<Content: View>: View {
             .padding(16)
             .padding(.bottom, bottomRoom)
         }
+        .movesDock()
         .background { Ground().ignoresSafeArea() }
     }
 }
@@ -172,9 +177,8 @@ struct Explained: View {
 
 struct LookPage: View {
     @State private var theme = ThemeStore.shared
-    @State private var hue = 0.5
     @State private var router = Router.shared
-    @AppStorage("hidesShorts") private var hidesShorts = false
+    @State private var hue = 0.5
     @Environment(\.palette) private var palette
     @Environment(\.colorScheme) private var scheme
     @Environment(\.isGlass) private var isGlass
@@ -183,6 +187,15 @@ struct LookPage: View {
         Page(title: "Look") {
             Rows(title: "Theme") {
                 segments([(.material, "Material"), (.glass, "Liquid Glass")], $theme.style)
+                if theme.style == .glass {
+                    HStack(spacing: 14) {
+                        Text("Clear").font(.small).foregroundStyle(palette[.onSurfaceVariant])
+                        Slider(value: $theme.frost, in: 0...1).tint(palette[.primary]).accessibilityLabel("How frosted the glass is")
+                        Text("Frosted").font(.small).foregroundStyle(palette[.onSurfaceVariant])
+                    }
+                    .row(palette)
+                    .transition(.opacity)
+                }
             }
             if #unavailable(iOS 26) {
                 Text("Real Liquid Glass needs iOS 26 or newer. This iPhone shows frosted glass.")
@@ -202,16 +215,13 @@ struct LookPage: View {
             Rows(title: "Light or dark") {
                 segments([(.system, "Like iPhone"), (.light, "Light"), (.dark, "Dark")], $theme.mode)
             }
+            Rows(title: "Dock") {
+                Toggle(isOn: $router.hidesDock) { Explained(name: "Hide it while scrolling", words: "It goes away on the way down and comes back on the way up.") }
+                    .toggleStyle(MaterialSwitch())
+                    .row(palette)
+            }
             Rows(title: "Animation") {
                 segments([(.expressive, "Expressive"), (.calm, "Calm"), (.off, "Off")], $theme.movement)
-            }
-            Rows(title: "Shorts") {
-                Toggle(isOn: $router.hasShorts) { Explained(name: "Shorts tab", words: "Adds Shorts to the dock, to swipe through one after the other.") }
-                    .toggleStyle(MaterialSwitch())
-                    .row(palette)
-                Toggle(isOn: $hidesShorts) { Explained(name: "Hide Shorts", words: "Leaves them out of every list.") }
-                    .toggleStyle(MaterialSwitch())
-                    .row(palette)
             }
         }
     }
@@ -257,6 +267,10 @@ struct LookPage: View {
             if !isMoving { theme.custom = Self.hex(hue) }
         }
         .tint(Color(hue: hue, saturation: 0.75, brightness: 0.8))
+        .onAppear {
+            var now: CGFloat = 0
+            if UIColor(Color(hex: theme.custom)).getHue(&now, saturation: nil, brightness: nil, alpha: nil) { hue = now }
+        }
         .accessibilityLabel("Your own color")
     }
 
@@ -310,7 +324,14 @@ struct PrivacyPage: View {
                 .toggleStyle(MaterialSwitch())
                 .row(palette)
             }
-            .onChange(of: keepsWatched) { _, keeps in Watched.isKept = keeps }
+            .onChange(of: keepsWatched) { _, keeps in
+                Watched.isKept = keeps
+                guard !keeps, !account.isSignedIn else { return }
+                // What was recommended because of them goes, too.
+                HomeStore.forgetSaved()
+                HomeStore.shared.load()
+                Task { await Pictures.shared.forget() }
+            }
             Rows(title: "Never sent") {
                 fact("Reports about how you use the app", "YouTube's own app reports what you tap, scroll past and look at. RustTube has no such reports.")
                 fact("Ads and ad tracking", "Ads are never asked for, so nobody measures whether you saw one.")
@@ -319,10 +340,15 @@ struct PrivacyPage: View {
             }
             Rows(title: "Someone else who is asked") {
                 fact("Return YouTube Dislike", "Counts the dislikes. It gets the id of each video you open, but not your name. You can turn it off under Watching.")
+                if Door.shared.name != nil {
+                    fact("SponsorBlock", "Belongs to the tweak you added. It gets four letters of a scrambled video id, so it can't tell what you watch, and sees your internet address. You can turn it off in the tweak's settings.")
+                }
                 fact("GitHub", "Is asked once a day whether there is a new version. It sees your internet address, as every website does. You can turn it off under Updates.")
             }
             Rows(title: "Good to know") {
                 fact("Where you stopped", "Kept on this iPhone for up to 100 videos. With an account and a watch history YouTube knows it, too, so that you can go on in either app. You can turn it off under Watching.")
+                fact("What stays on this iPhone", "Folders, hidden words, channels without spoilers and what is remembered for a channel. Second captions are translated by iOS, and the recap is written on the iPhone itself.")
+                fact("Pictures", "Thumbnails are kept for a while so that lists load quickly. Signing out empties them.")
                 fact("What YouTube still sees", "Your internet address, as every website does, and with an account what you like, subscribe to and watch. Return YouTube Dislike sees your internet address, too.")
             }
         }
@@ -342,7 +368,7 @@ struct AboutPage: View {
             }
             Rows(title: "On GitHub") {
                 link("RustTube", "This app. Open source, GPL-3.0", "https://github.com/TrapNewz/RustTube-iOS")
-                link("RustTube Extra", "The tweak for RustTube and YouTube's own app: SponsorBlock, PiP and more", "https://github.com/TrapNewz/RustTube-Extra")
+                link("RustTube Extra", "The tweak for RustTube and YouTube's own app: SponsorBlock and more", "https://github.com/TrapNewz/RustTube-Extra")
             }
             Rows(title: "Add the tweak to RustTube or YouTube") {
                 link("1. Get the tweak", "Download RustTubeExtra.deb from GitHub.", "https://github.com/TrapNewz/RustTube-Extra/releases")

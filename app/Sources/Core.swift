@@ -170,10 +170,18 @@ struct Caption: Codable, Hashable, Sendable {
     var automatic: Bool
 }
 
-struct Line: Codable, Sendable {
+struct Line: Codable, Hashable, Sendable {
     var start: Double
     var end: Double
+    /// When the last word is over.
+    var spoken: Double
     var words: String
+}
+
+/// A stretch where nobody talks.
+struct Pause: Codable, Hashable, Sendable {
+    var start: Double
+    var end: Double
 }
 
 struct Stream: Codable, Hashable, Sendable {

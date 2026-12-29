@@ -5,6 +5,8 @@ import SwiftUI
 
 extension EnvironmentValues {
     @Entry var isGlass = false
+    /// See `ThemeStore.frost`.
+    @Entry var frost = 0.3
 }
 
 extension View {
@@ -29,16 +31,27 @@ private struct Paper<Form: InsettableShape>: ViewModifier {
     var tint: Double
     var presses: Bool
     @Environment(\.isGlass) private var isGlass
+    @Environment(\.frost) private var frost
+    @Environment(\.palette) private var palette
+
+    /// Up to here Apple's clear glass, from here on its normal one with more and more behind it.
+    private static var clear: Double { 0.2 }
+
+    /// What lies behind the glass, so that less shines through.
+    private var veil: Color { palette[.surfaceHigh].opacity(max(frost - 0.3, 0) / 0.7 * 0.92) }
 
     func body(content: Content) -> some View {
         if !isGlass {
             content.background(color, in: shape)
         } else if #available(iOS 26, *) {
-            content.glassEffect(.regular.tint(tint > 0 ? color.opacity(tint) : nil).interactive(presses), in: shape)
+            content
+                .glassEffect((frost < Self.clear ? Glass.clear : .regular).tint(tint > 0 ? color.opacity(tint) : nil).interactive(presses), in: shape)
+                .background(veil, in: shape)
         } else {
             // Before iOS 26 there is no liquid glass, this is the frosted kind.
             content
                 .background(color.opacity(tint * 0.7), in: shape)
+                .background(veil, in: shape)
                 .background(.ultraThinMaterial, in: shape)
                 .overlay {
                     shape.strokeBorder(

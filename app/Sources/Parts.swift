@@ -119,6 +119,8 @@ struct Chip: View {
         Button(action: action) {
             Text(words)
                 .font(.label)
+                .lineLimit(1)
+                .fixedSize()
                 .foregroundStyle(isOn ? palette[.onPrimary] : palette[.onSurface])
                 .padding(.horizontal, isOn ? 18 : 14)
                 .frame(height: 36)
@@ -152,8 +154,15 @@ struct MaterialSwitch: ToggleStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         if isGlass {
-            // The iPhone's own one is made of glass already.
-            Toggle(isOn: configuration.$isOn) { configuration.label }.toggleStyle(.switch).tint(palette[.primary])
+            // The iPhone's own one is made of glass already. The whole row counts, as with the other.
+            HStack(spacing: 16) {
+                Button { configuration.isOn.toggle() } label: {
+                    configuration.label.frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .buttonStyle(Soft(scale: 0.985))
+                Toggle("", isOn: configuration.$isOn).labelsHidden().toggleStyle(.switch).tint(palette[.primary])
+            }
+            .accessibilityRepresentation { Toggle(isOn: configuration.$isOn) { configuration.label } }
         } else {
             material(configuration)
         }

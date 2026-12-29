@@ -96,6 +96,20 @@ struct UpdateSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
+        // Scrolls on small phones and with large letters.
+        ScrollView {
+            inside
+                .fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .sheetPaper(palette[.surfaceContainer])
+        .presentationDetents([.height(height)])
+        .presentationCornerRadius(32)
+        .onAppear { Updates.shared.wasShown(version) }
+    }
+
+    private var inside: some View {
         VStack(spacing: 18) {
             Image("Crab").resizable().scaledToFit().frame(width: 72).accessibilityHidden(true)
             Text("RustTube \(version.number) is here")
@@ -128,13 +142,6 @@ struct UpdateSheet: View {
         .padding(.top, 32)
         .padding(.bottom, 12)
         .frame(maxWidth: .infinity)
-        .fixedSize(horizontal: false, vertical: true)
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
-        .frame(maxHeight: .infinity, alignment: .top)
-        .sheetPaper(palette[.surfaceContainer])
-        .presentationDetents([.height(height)])
-        .presentationCornerRadius(32)
-        .onAppear { Updates.shared.wasShown(version) }
     }
 }
 
