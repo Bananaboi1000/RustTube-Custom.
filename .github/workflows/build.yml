@@ -188,8 +188,9 @@ jobs:
   handout:
     name: Test files
     needs: app
-    # Also when the pictures failed, but not when someone stopped the build.
-    if: ${{ !cancelled() && github.event.pull_request.head.repo.fork != true }}
+    # Also when the pictures failed, but not when someone stopped the build or there was no
+    # free Mac for it.
+    if: ${{ !cancelled() && needs.app.result != 'cancelled' && github.event.pull_request.head.repo.fork != true }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -207,7 +208,7 @@ jobs:
   handout-tv:
     name: Test files for Apple TV
     needs: tv
-    if: ${{ !cancelled() && github.event.pull_request.head.repo.fork != true }}
+    if: ${{ !cancelled() && needs.tv.result != 'cancelled' && github.event.pull_request.head.repo.fork != true }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
