@@ -2,6 +2,10 @@
 
 The button "Publish" on GitHub shows the part of the current version.
 
+## 0.3.2
+
+- New theme Liquid Glass, under You > Look > Theme. Real glass needs iOS 26 or newer, older iOS shows frosted glass
+
 ## 0.3.1
 
 - Comments below videos and Shorts: read them, open the replies, sort them, write your own

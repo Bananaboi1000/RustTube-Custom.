@@ -13,7 +13,8 @@ Unofficial. Not connected to YouTube or Google.
 - **Your YouTube:** recommendations, subscriptions, likes and history, or no account at all
 - **No ads:** they are never asked for
 - **Keeps playing** with the screen off
-- **Material look:** eight colors, one of them taken from the video you watch, light and dark, and movement you can calm down or switch off
+- **Two themes:** Material or Liquid Glass
+- **Colors:** eight colors, one of them taken from the video you watch, light and dark, and movement you can calm down or switch off
 - **Less tracking:** no usage reports, no ad tracking, no cookies. [What YouTube still sees](docs/DESIGN.md#privacy)
 - Up to 4K where the phone can decode it, quality and speed, double tap to jump, Hide Shorts
 

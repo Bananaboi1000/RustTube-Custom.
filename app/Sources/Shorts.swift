@@ -338,7 +338,7 @@ private struct ShortPage: View {
                     .font(.system(size: 34, weight: .semibold))
                     .foregroundStyle(palette[.onPrimaryContainer])
                     .frame(width: 84, height: 84)
-                    .background(palette[.primaryContainer], in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+                    .paper(palette[.primaryContainer], in: RoundedRectangle(cornerRadius: 28, style: .continuous), tint: 0.3)
                     .transition(.scale(scale: 0.5).combined(with: .opacity))
                     .allowsHitTesting(false)
             }
@@ -377,7 +377,7 @@ private struct ShortPage: View {
                                 .foregroundStyle(subscribed ? .white : .black)
                                 .padding(.horizontal, 14)
                                 .frame(height: 34)
-                                .background(subscribed ? .white.opacity(0.25) : .white, in: Capsule())
+                                .paper(subscribed ? .white.opacity(0.25) : .white, in: Capsule(), tint: subscribed ? 0.1 : 0.9, presses: true)
                         }
                         .buttonStyle(Soft(scale: 0.9))
                         .fixedSize()
@@ -408,6 +408,7 @@ private struct ShortPage: View {
                 ShareLink(item: url) { label("square.and.arrow.up", "Share") }.buttonStyle(Soft(scale: 0.85))
             }
         }
+        .glassGroup(14)
     }
 
     private func button(_ icon: String, _ words: String?, _ name: String, action: @escaping () -> Void) -> some View {
@@ -422,7 +423,7 @@ private struct ShortPage: View {
                 .font(.system(size: 22, weight: .semibold))
                 .contentTransition(.symbolEffect(.replace))
                 .frame(width: 50, height: 50)
-                .background(.black.opacity(0.35), in: Circle())
+                .paper(.black.opacity(0.35), in: Circle(), presses: true)
             if let words { Text(words).font(.google(12, .semibold, like: .caption)).lineLimit(1) }
         }
     }

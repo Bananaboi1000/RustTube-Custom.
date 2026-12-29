@@ -18,6 +18,7 @@ struct WatchScreen: View {
     @State private var openness = 0.0
     @State private var isThere = false
     @Environment(\.palette) private var palette
+    @Environment(\.isGlass) private var isGlass
 
     private let small: CGFloat = 64
     private var isWide: Bool { size.width > size.height }
@@ -27,8 +28,8 @@ struct WatchScreen: View {
         let height = between(small, size.height)
         let video = videoSize
         ZStack(alignment: .topLeading) {
-            palette[.surface].opacity(openness)
-            palette[.surfaceHigh].opacity(1 - openness)
+            Ground().opacity(openness)
+            if !isGlass { palette[.surfaceHigh].opacity(1 - openness) }
 
             // Gone when small: even invisible, it would take the touches of what is below.
             if !isWide, openness > 0 {
@@ -76,9 +77,15 @@ struct WatchScreen: View {
         // The shadow of a plain shape. One of the whole player would be drawn anew for
         // every picture of the video.
         .background {
+            if isGlass {
+                if openness < 1 {
+                    Color.clear.paper(.clear, in: RoundedRectangle(cornerRadius: between(20, 0), style: .continuous)).opacity(1 - openness)
+                }
+            } else {
             RoundedRectangle(cornerRadius: between(20, 0), style: .continuous)
                 .fill(palette[.surfaceHigh])
                 .shadow(color: .black.opacity(0.25 * (1 - openness)), radius: 12, y: 4)
+            }
         }
         .offset(x: between(12, 0), y: between(size.height - below - small - 8, 0))
         .offset(y: isThere ? 0 : 160)
@@ -368,7 +375,7 @@ private struct Controls: View {
             .foregroundStyle(palette[.onPrimaryContainer])
             .padding(.horizontal, 14)
             .frame(height: 36)
-            .background(palette[.primaryContainer], in: Capsule())
+            .paper(palette[.primaryContainer], in: Capsule(), tint: 0.3)
             .transition(.scale(scale: 0.7).combined(with: .opacity))
             .allowsHitTesting(false)
     }
@@ -492,7 +499,7 @@ private struct Controls: View {
             .foregroundStyle(palette[.onPrimaryContainer])
             .padding(.horizontal, 18)
             .frame(height: 48)
-            .background(palette[.primaryContainer], in: Capsule())
+            .paper(palette[.primaryContainer], in: Capsule(), tint: 0.3)
             .frame(maxWidth: .infinity, alignment: jump.isForward ? .trailing : .leading)
             .padding(.horizontal, 36)
             .transition(.scale(scale: 0.6).combined(with: .opacity))
@@ -660,7 +667,7 @@ private struct PlayButton: View {
             configuration.label
                 .foregroundStyle(palette[.onPrimaryContainer])
                 .frame(width: configuration.isPressed ? 84 : 72, height: 72)
-                .background(palette[.primaryContainer], in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+                .paper(palette[.primaryContainer], in: RoundedRectangle(cornerRadius: radius, style: .continuous), tint: 0.3, presses: true)
                 .animation(Motion.spatialFast, value: configuration.isPressed)
                 .animation(Motion.spatial, value: isPlaying)
         }
@@ -719,7 +726,7 @@ private struct WatchPage: View {
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(palette[.surfaceContainer], in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .paper(palette[.surfaceContainer], in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
         .buttonStyle(Soft(scale: 0.985))
     }
@@ -819,6 +826,7 @@ private struct Actions: View {
                         .buttonStyle(MaterialButton())
                 }
             }
+            .glassGroup(8)
         }
         .scrollIndicators(.hidden)
         .scrollClipDisabled()

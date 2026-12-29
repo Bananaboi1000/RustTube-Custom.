@@ -47,6 +47,7 @@ private struct Themed: ViewModifier {
         let isBright = theme.mode == .light && (model.item != nil && model.isOpen || router.tab == .shorts || router.paths[router.tab]?.last == .shorts)
         content
             .environment(\.palette, palette)
+            .environment(\.isGlass, theme.style == .glass)
             .tint(palette[.primary])
             .preferredColorScheme(theme.mode == .system ? nil : theme.mode == .dark || isBright ? .dark : .light)
     }
@@ -75,7 +76,7 @@ private struct Main: View {
                 height: area.size.height + insets.top + insets.bottom
             )
             ZStack(alignment: .bottom) {
-                palette[.surface].ignoresSafeArea()
+                Ground().ignoresSafeArea()
                 ForEach(Router.Tab.allCases, id: \.self) { tab in
                     TabPage(tab: tab, isOpen: router.tab == tab)
                 }
@@ -172,6 +173,7 @@ private struct Dock: View {
     @State private var router = Router.shared
     @GestureState private var finger: CGFloat?
     @Environment(\.palette) private var palette
+    @Environment(\.isGlass) private var isGlass
 
     private var tabs: [Router.Tab] { router.tabs }
 
@@ -186,7 +188,7 @@ private struct Dock: View {
             }
             .background(alignment: .leading) {
                 RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .fill(palette[.secondaryContainer])
+                    .fill(isGlass ? palette[.primary].opacity(0.24) : palette[.secondaryContainer])
                     .frame(width: slot - 12, height: area.size.height - 12)
                     .offset(x: slot * CGFloat(place) + 6)
             }
@@ -206,10 +208,14 @@ private struct Dock: View {
             .sensoryFeedback(.selection, trigger: place)
         }
         .background {
+            if isGlass {
+                Color.clear.paper(.clear, in: RoundedRectangle(cornerRadius: 30, style: .continuous), presses: true)
+            } else {
             RoundedRectangle(cornerRadius: 30, style: .continuous)
                 .fill(.ultraThinMaterial)
                 .overlay { RoundedRectangle(cornerRadius: 30, style: .continuous).fill(palette[.surfaceContainer].opacity(0.8)) }
                 .shadow(color: .black.opacity(0.22), radius: 14, y: 5)
+            }
         }
     }
 

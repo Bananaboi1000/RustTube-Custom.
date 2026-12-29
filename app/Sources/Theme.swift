@@ -63,6 +63,8 @@ final class ThemeStore {
 
     enum Mode: String, CaseIterable { case system, light, dark }
     enum Movement: String, CaseIterable { case expressive, calm, off }
+    /// What the app is made of, see Glass.swift.
+    enum Style: String, CaseIterable { case material, glass }
 
     private(set) var light: Palette
     private(set) var dark: Palette
@@ -75,6 +77,7 @@ final class ThemeStore {
     /// `#rrggbb`, from the thumbnail of the video that is playing.
     var video: String { didSet { save(video, "video"); if color == "video" { paint() } } }
     var mode: Mode { didSet { save(mode.rawValue, "mode") } }
+    var style: Style { didSet { save(style.rawValue, "style") } }
     var movement: Movement { didSet { save(movement.rawValue, "movement") } }
 
     /// What the core answers.
@@ -91,6 +94,7 @@ final class ThemeStore {
         color = saved.string(forKey: "color") ?? "blue"
         custom = saved.string(forKey: "custom") ?? "#00897b"
         video = saved.string(forKey: "video") ?? "#4285f4"
+        style = saved.string(forKey: "style").flatMap(Style.init) ?? .material
         mode = saved.string(forKey: "mode").flatMap(Mode.init) ?? .system
         movement = saved.string(forKey: "movement").flatMap(Movement.init) ?? .expressive
         light = Self.first.light
