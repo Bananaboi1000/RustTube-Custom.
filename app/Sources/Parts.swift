@@ -247,15 +247,24 @@ struct WavyBar: View {
     /// From 0 to 1.
     var value: Double
     var isPlaying: Bool
+    /// Colored stretches, and places where the line is parted, from 0 to 1.
+    var marks: [Mark] = []
+    var gaps: [Double] = []
     /// Called when the finger lifts.
     var seek: (Double) -> Void
     /// Called while it moves, and with nothing at the end.
     var dragged: (Double?) -> Void = { _ in }
     @State private var finger: Double?
 
+    struct Mark: Equatable {
+        var start: Double
+        var end: Double
+        var color: Color
+    }
+
     var body: some View {
         GeometryReader { area in
-            Wave(value: finger ?? value, height: isPlaying && finger == nil ? 3.2 : 0, thumb: finger == nil ? 16 : 28)
+            Wave(value: finger ?? value, marks: marks, gaps: gaps, height: isPlaying && finger == nil ? 3.2 : 0, thumb: finger == nil ? 16 : 28)
                 .animation(Motion.spatial, value: isPlaying)
                 .animation(Motion.spatialFast, value: finger == nil)
                 .contentShape(Rectangle())
@@ -285,6 +294,8 @@ struct WavyBar: View {
 
     private struct Wave: View, Animatable {
         var value: Double
+        var marks: [Mark]
+        var gaps: [Double]
         var height: Double
         var thumb: Double
         @Environment(\.palette) private var palette
@@ -317,6 +328,16 @@ struct WavyBar: View {
                             played.addLine(to: CGPoint(x: x, y: middle + height * calm * sin(x / 6.4 + phase)))
                         }
                         canvas.stroke(played, with: .color(palette[.primary]), style: line)
+                    }
+                    for mark in marks {
+                        var line = Path()
+                        line.move(to: CGPoint(x: 3 + (area.width - 6) * mark.start, y: middle + 8))
+                        line.addLine(to: CGPoint(x: 3 + (area.width - 6) * min(mark.end, 1), y: middle + 8))
+                        canvas.stroke(line, with: .color(mark.color), style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                    }
+                    for gap in gaps where abs(gap - value) > 0.01 {
+                        let dot = CGRect(x: 3 + (area.width - 6) * gap - 1.5, y: middle - 1.5, width: 3, height: 3)
+                        canvas.fill(Path(ellipseIn: dot), with: .color(.black.opacity(0.7)))
                     }
                     let knob = CGRect(x: place - 2, y: middle - thumb / 2, width: 4, height: thumb)
                     canvas.fill(Path(roundedRect: knob, cornerRadius: 2), with: .color(palette[.primary]))

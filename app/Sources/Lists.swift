@@ -65,6 +65,7 @@ struct LargeCard: View {
             }
         }
         .buttonStyle(Soft(touched: { prepare(item) }))
+        .modifier(ToQueue(item: item))
         .accessibilityElement(children: .combine)
     }
 }
@@ -100,6 +101,7 @@ struct SmallCard: View {
             }
         }
         .buttonStyle(Soft(touched: { prepare(item) }))
+        .modifier(ToQueue(item: item))
         .accessibilityElement(children: .combine)
     }
 }
@@ -128,7 +130,24 @@ private struct ShortCard: View {
                 .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
         .buttonStyle(Soft(touched: { prepare(item) }))
+        .modifier(ToQueue(item: item))
         .accessibilityElement(children: .combine)
+    }
+}
+
+private struct ToQueue: ViewModifier {
+    var item: Item
+
+    func body(content: Content) -> some View {
+        if item.kind == .video || item.kind == .short {
+            content.contextMenu {
+                Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") { PlayerModel.shared.add(item, first: true) }
+                Button("Add to queue", systemImage: "text.badge.plus") { PlayerModel.shared.add(item, first: false) }
+                if let url = URL(string: "https://youtu.be/\(item.id)") { ShareLink(item: url) }
+            }
+        } else {
+            content
+        }
     }
 }
 

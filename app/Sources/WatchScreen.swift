@@ -1,6 +1,7 @@
 // The video, its controls and the page below. Pulled down, all of it shrinks into
 // a small player above the bar at the bottom and keeps playing.
 
+import MediaPlayer
 import SwiftUI
 
 struct WatchScreen: View {
@@ -169,6 +170,8 @@ private struct Controls: View {
     @State private var hiding: Task<Void, Never>?
     @State private var dragged: Double?
     @State private var jump: Jump?
+    @State private var level: Level?
+    @State private var levelBefore = 0.0
     @Environment(\.palette) private var palette
 
     /// A double tap on one side, and how many seconds came together there.
@@ -176,6 +179,56 @@ private struct Controls: View {
         var isForward: Bool
         var seconds: Int
         var id = UUID()
+    }
+
+    /// Brightness or volume while a finger changes it.
+    private struct Level: Equatable {
+        var icon: String
+        var value: Double
+    }
+
+    /// "Skip" while a part is running, "Undo" after one was skipped.
+    @ViewBuilder
+    private var answers: some View {
+        Group {
+            if let part = model.offer {
+                Button { model.skip(part) } label: { Label("Skip \(SkipKind.name(of: part.category).lowercased())", systemImage: "forward.end.fill") }
+                    .buttonStyle(MaterialButton())
+            } else if let part = model.skipped {
+                Button { model.undoSkip() } label: { Label("Skipped \(SkipKind.name(of: part.category).lowercased())", systemImage: "arrow.uturn.backward") }
+                    .buttonStyle(MaterialButton())
+                    .accessibilityHint("Goes back")
+            }
+        }
+        .transition(.move(edge: .trailing).combined(with: .opacity))
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+        .padding(.trailing, isWide ? max(insets.trailing, 16) : 12)
+        .padding(.bottom, isShown ? 76 : 16)
+    }
+
+    private func caption(_ words: String) -> some View {
+        Text(words)
+            .font(.google(isWide ? 20 : 15, .medium))
+            .multilineTextAlignment(.center)
+            .foregroundStyle(.white)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .padding(.horizontal, 40)
+            .frame(maxHeight: .infinity, alignment: .bottom)
+            .padding(.bottom, isShown ? 70 : 12)
+            .allowsHitTesting(false)
+    }
+
+    private func pill(_ words: String, _ icon: String) -> some View {
+        Label(words, systemImage: icon)
+            .font(.label.monospacedDigit())
+            .foregroundStyle(palette[.onPrimaryContainer])
+            .padding(.horizontal, 14)
+            .frame(height: 36)
+            .background(palette[.primaryContainer], in: Capsule())
+            .transition(.scale(scale: 0.7).combined(with: .opacity))
+            .allowsHitTesting(false)
     }
 
     var body: some View {
@@ -187,6 +240,10 @@ private struct Controls: View {
             if isShown || model.problem != nil { shown.transition(.opacity) }
             if model.isWaiting, model.problem == nil { Loader(size: 60).allowsHitTesting(false) }
             if let jump { ring(jump) }
+            if let line = model.line { caption(line) }
+            if model.isHeld { pill("2×", "forward.fill").frame(maxHeight: .infinity, alignment: .top).padding(.top, 14) }
+            if let level { pill("\(Int(level.value * 100)) %", level.icon) }
+            if let next = model.upNext { UpNext(item: next) } else { answers }
         }
         .onAppear(perform: hideLater)
         .onDisappear { hiding?.cancel() }
@@ -211,7 +268,27 @@ private struct Controls: View {
                 withAnimation(Motion.effect) { isShown.toggle() }
                 hideLater()
             }
+            .gesture(
+                LongPressGesture(minimumDuration: 0.35)
+                    .sequenced(before: DragGesture(minimumDistance: 0))
+                    .onChanged { if case .second(true, _) = $0 { model.hold(true) } }
+                    .onEnded { _ in model.hold(false) }
+            )
+            .simultaneousGesture(isWide ? slide(isForward) : nil)
             .accessibilityHidden(true)
+    }
+
+    /// In full screen: up and down on the left for brightness, on the right for volume.
+    private func slide(_ isVolume: Bool) -> some Gesture {
+        DragGesture(minimumDistance: 16)
+            .onChanged { touch in
+                guard abs(touch.translation.height) > abs(touch.translation.width), !model.isHeld else { return }
+                if level == nil { levelBefore = isVolume ? Volume.now : UIScreen.main.brightness }
+                let value = min(max(levelBefore - touch.translation.height / 220, 0), 1)
+                if isVolume { Volume.set(value) } else { UIScreen.main.brightness = value }
+                withAnimation(Motion.spatialFast) { level = Level(icon: isVolume ? "speaker.wave.2.fill" : "sun.max.fill", value: value) }
+            }
+            .onEnded { _ in withAnimation(Motion.effect) { level = nil } }
     }
 
     private func ring(_ jump: Jump) -> some View {
@@ -275,6 +352,18 @@ private struct Controls: View {
                     }
                 }
                 .pickerStyle(.menu)
+                if !model.captions.isEmpty {
+                    Picker("Captions", selection: Binding(get: { model.caption }, set: { model.choose($0) })) {
+                        Text("Off").tag(Caption?.none)
+                        ForEach(model.captions, id: \.self) { Text($0.name).tag(Caption?.some($0)) }
+                    }
+                    .pickerStyle(.menu)
+                }
+                Picker("Sleep timer", selection: Binding(get: { model.sleep }, set: { model.set($0) })) {
+                    ForEach(Sleep.all, id: \.self) { Text($0.name).tag($0) }
+                }
+                .pickerStyle(.menu)
+                Toggle("Loop", systemImage: "repeat", isOn: $model.loops)
             } label: {
                 Image(systemName: "gearshape.fill").font(.system(size: 18, weight: .semibold)).frame(width: 44, height: 44)
             }
@@ -288,6 +377,7 @@ private struct Controls: View {
                 Text(model.isLive ? "Live" : "\(clock(dragged.map { $0 * model.length } ?? model.seconds)) / \(clock(model.length))")
                     .font(.small.monospacedDigit())
                     .padding(.leading, 10)
+                if let chapter = model.chapter { Text("· " + chapter.title).font(.small).lineLimit(1) }
                 Spacer()
                 round(isWide ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", "Full screen") {
                     Turning.to(isWide ? .portrait : .landscapeRight)
@@ -297,6 +387,10 @@ private struct Controls: View {
                 WavyBar(
                     value: model.length > 0 ? min(model.seconds / model.length, 1) : 0,
                     isPlaying: model.isPlaying && !model.isWaiting,
+                    marks: model.length > 0 ? model.parts.map {
+                        .init(start: $0.start / model.length, end: $0.end / model.length, color: SkipKind.color(of: $0.category))
+                    } : [],
+                    gaps: model.length > 0 ? (model.page?.chapters ?? []).dropFirst().map { $0.start / model.length } : [],
                     seek: { model.seek(to: $0 * model.length) },
                     dragged: {
                         dragged = $0
@@ -332,6 +426,47 @@ private struct Controls: View {
         let all = Int(max(seconds, 0))
         let (hours, minutes, rest) = (all / 3600, all / 60 % 60, all % 60)
         return hours > 0 ? String(format: "%d:%02d:%02d", hours, minutes, rest) : String(format: "%d:%02d", minutes, rest)
+    }
+}
+
+/// The phone's volume. iOS only lets its own slider change it, so there is one
+/// that nobody sees.
+@MainActor
+private enum Volume {
+    private static let view = MPVolumeView(frame: CGRect(x: -2000, y: -2000, width: 1, height: 1))
+
+    static var now: Double { Double(AVAudioSession.sharedInstance().outputVolume) }
+
+    static func set(_ value: Double) {
+        if view.superview == nil {
+            (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.keyWindow?.addSubview(view)
+        }
+        view.subviews.compactMap { $0 as? UISlider }.first?.value = Float(value)
+    }
+}
+
+/// The next video, with a moment to say no.
+private struct UpNext: View {
+    var item: Item
+    @State private var isFull = false
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Text("Next: \(item.title)").font(.title2).lineLimit(2).multilineTextAlignment(.center)
+            Capsule().fill(.white.opacity(0.25)).frame(width: 180, height: 4)
+                .overlay(alignment: .leading) { Capsule().fill(palette[.primary]).frame(width: isFull ? 180 : 0) }
+            HStack(spacing: 10) {
+                Button("Stay here") { PlayerModel.shared.stayHere() }.buttonStyle(MaterialButton())
+                Button("Play now") { PlayerModel.shared.playNext() }.buttonStyle(MaterialButton(look: .filled))
+            }
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(.black.opacity(0.75))
+        .transition(.opacity)
+        .onAppear { withAnimation(.linear(duration: 5)) { isFull = true } }
     }
 }
 
@@ -384,6 +519,7 @@ private struct WatchPage: View {
                 if let channel = model.item?.channel { ChannelLine(channel: channel, subscribers: model.page?.subscribers) }
                 Actions()
                 about
+                Coming()
                 if let page = model.page {
                     ForEach(page.next.blocks.flatMap(\.items)) { item in SmallCard(item: item) }
                 } else if let problem = model.pageProblem {
@@ -419,6 +555,42 @@ private struct WatchPage: View {
             .background(palette[.surfaceContainer], in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
         .buttonStyle(Soft(scale: 0.985))
+    }
+}
+
+/// Chapters to jump to, and what waits in the queue.
+private struct Coming: View {
+    @State private var model = PlayerModel.shared
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        if let chapters = model.page?.chapters, !chapters.isEmpty {
+            ScrollView(.horizontal) {
+                HStack(spacing: 8) {
+                    ForEach(chapters, id: \.self) { chapter in
+                        Chip(words: chapter.title, isOn: chapter == model.chapter) { model.seek(to: chapter.start) }
+                    }
+                }
+            }
+            .scrollIndicators(.hidden)
+            .scrollClipDisabled()
+        }
+        if !model.queue.isEmpty {
+            HStack {
+                Text("Queue").font(.title1).foregroundStyle(palette[.onSurface])
+                Spacer()
+                Button("Clear") { withAnimation(Motion.spatial) { model.queue = [] } }.buttonStyle(MaterialButton(height: 36))
+            }
+            ForEach(model.queue) { item in
+                HStack(spacing: 4) {
+                    SmallCard(item: item)
+                    Button { withAnimation(Motion.spatial) { model.queue.removeAll { $0.id == item.id } } } label: { Image(systemName: "xmark") }
+                        .buttonStyle(MaterialButton(look: .plain, icon: true))
+                        .accessibilityLabel("Remove from queue")
+                }
+            }
+            Divider()
+        }
     }
 }
 
@@ -476,9 +648,10 @@ private struct Actions: View {
             HStack(spacing: 8) {
                 if account.isSignedIn {
                     opinionButton("like", "hand.thumbsup", model.page?.likes ?? "Like")
-                    opinionButton("dislike", "hand.thumbsdown", nil)
-                } else if let likes = model.page?.likes {
-                    Label(likes, systemImage: "hand.thumbsup").font(.label).padding(.horizontal, 6)
+                    opinionButton("dislike", "hand.thumbsdown", model.votes?.dislikes)
+                } else {
+                    if let likes = model.page?.likes { Label(likes, systemImage: "hand.thumbsup").font(.label).padding(.horizontal, 6) }
+                    if let votes = model.votes { Label(votes.dislikes, systemImage: "hand.thumbsdown").font(.label).padding(.horizontal, 6) }
                 }
                 if let id = model.item?.id, let url = URL(string: "https://youtu.be/\(id)") {
                     // The address of the video and nothing else: no code that tells who shared it.

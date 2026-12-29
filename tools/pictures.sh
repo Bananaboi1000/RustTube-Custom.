@@ -31,6 +31,7 @@ picture search 6 -mode dark -tab search
 picture subscriptions 5 -mode dark -tab subscriptions
 picture you 4 -mode dark -tab you
 picture look 5 -mode dark -tab you -page look -color violet
+picture watching 4 -mode dark -tab you -page watching
 picture privacy 4 -mode light -tab you -page privacy
 picture player 12 -mode dark -demo YES
 picture player-light 10 -mode light -color red -demo YES
