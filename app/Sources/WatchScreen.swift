@@ -46,7 +46,11 @@ struct WatchScreen: View {
             ZStack {
                 Color.black
                 PlayerPicture()
-                if openness == 1 { Controls(isWide: isWide, insets: insets, minimize: { set(false) }) }
+                if openness == 1 {
+                    // A video is dark in light mode, too, so it always gets the bright colors.
+                    Controls(isWide: isWide, insets: insets, minimize: { set(false) })
+                        .environment(\.palette, ThemeStore.shared.dark)
+                }
             }
             .frame(width: video.width, height: video.height)
             .clipShape(RoundedRectangle(cornerRadius: between(14, 0), style: .continuous))

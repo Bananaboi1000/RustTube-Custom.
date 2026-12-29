@@ -66,18 +66,20 @@ private struct Main: View {
                 ForEach(Router.Tab.allCases, id: \.self) { tab in
                     TabPage(tab: tab, isOpen: router.tab == tab)
                 }
+                .accessibilityHidden(model.item != nil && model.isOpen)
                 .environment(\.bottomRoom, bar + (model.item == nil ? 0 : 80))
 
                 BottomBar()
                     .frame(height: bar)
                     .frame(maxWidth: .infinity)
                     .background(palette[.surfaceContainer].ignoresSafeArea())
+                    .accessibilityHidden(model.item != nil && model.isOpen)
             }
             .overlay(alignment: .topLeading) {
                 if model.item != nil {
+                    // Measured from the corner of the screen, not of the safe area.
                     WatchScreen(below: bar + insets.bottom, size: size, insets: insets)
                         .offset(x: -insets.leading, y: -insets.top)
-                        .ignoresSafeArea()
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
