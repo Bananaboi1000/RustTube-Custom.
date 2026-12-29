@@ -86,7 +86,7 @@ private struct TalkSheet: View {
                     Button { wanted = "" } label: { Image(systemName: "xmark").font(.system(size: 14, weight: .bold)).frame(width: 36, height: 36) }
                         .foregroundStyle(palette[.onSurfaceVariant])
                         .buttonStyle(Soft(scale: 0.8))
-                        .accessibilityLabel("Clear")
+                        .accessibilityLabel("Empty the search")
                 }
             }
             .padding(.leading, 18)
@@ -215,7 +215,7 @@ struct RecapCard: View {
             let recap = await Recap.write(lines, until: place, title: item.title)
             withAnimation(Motion.spatial) {
                 guard model.item?.id == item.id else { return isWriting = false }
-                model.recap = recap ?? "That didn't work for this video. It may have no captions, or your iPhone's model is busy."
+                model.recap = recap ?? said("That didn't work for this video. It may have no captions, or your iPhone's model is busy.")
                 isWriting = false
             }
         }

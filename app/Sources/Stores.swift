@@ -127,7 +127,7 @@ final class HomeStore {
         if topic == nil, !hasOwn { topic = Self.topics[0] }
         let topic = topic
         list.load(keeps: keeps) {
-            if let topic { return try await YouTube.shared.search(topic) }
+            if let topic { return try await YouTube.shared.search(said(topic)) }
             let feed = Account.shared.isSignedIn
                 ? try await YouTube.shared.mine("home", key: Account.shared.key())
                 : try await YouTube.shared.basedOn(Watched.all)

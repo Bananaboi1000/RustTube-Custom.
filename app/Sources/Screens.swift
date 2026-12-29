@@ -240,7 +240,7 @@ struct SearchScreen: View {
                 }
                 .foregroundStyle(palette[.onSurfaceVariant])
                 .buttonStyle(Soft(scale: 0.8))
-                .accessibilityLabel("Clear")
+                .accessibilityLabel("Empty the search")
                 .transition(.scale.combined(with: .opacity))
             }
         }
@@ -357,7 +357,7 @@ struct MineScreen: View {
             more: { if let channel { single.more(kind: "browsemore") { $0.named(channel) } } else { list.more(kind: "minemore", account: true) } }
         ) {
             VStack(alignment: .leading, spacing: 16) {
-                Text(title).font(.headline1).foregroundStyle(palette[.onSurface]).accessibilityAddTraits(.isHeader)
+                Text(said(title)).font(.headline1).foregroundStyle(palette[.onSurface]).accessibilityAddTraits(.isHeader)
                 if !account.isSignedIn { SignInCard() }
                 if hasChannels { ChannelRow(chosen: $channel).padding(.horizontal, -16) }
                 if let channel {

@@ -156,11 +156,11 @@ struct ExtraPage: View {
 
     var body: some View {
         Page(title: door.name ?? "") {
-            Text(door.about).font(.words).foregroundStyle(palette[.onSurfaceVariant]).padding(.horizontal, 16)
+            Text(said(door.about)).font(.words).foregroundStyle(palette[.onSurfaceVariant]).padding(.horizontal, 16)
             ForEach(door.topics) { topic in
                 Rows(title: topic.id) { ForEach(topic.rows) { row($0) } }
                 if let words = topic.words, !words.isEmpty {
-                    Text(words).font(.small).foregroundStyle(palette[.onSurfaceVariant]).padding(.horizontal, 16)
+                    Text(said(words)).font(.small).foregroundStyle(palette[.onSurfaceVariant]).padding(.horizontal, 16)
                 }
             }
         }
@@ -184,7 +184,7 @@ struct ExtraPage: View {
                         ForEach(setting.choices, id: \.self) { Text($0.name).tag($0.value) }
                     }
                 } label: {
-                    Text(setting.choices.first { $0.value == setting.value }?.name ?? "Off")
+                    Text(said(setting.choices.first { $0.value == setting.value }?.name ?? "Off"))
                         .font(.label)
                         .lineLimit(1)
                         .foregroundStyle(palette[.onSecondaryContainer])

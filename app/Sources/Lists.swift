@@ -30,7 +30,7 @@ private struct Length: View {
 
     var body: some View {
         if let words = item.live ? "Live" : item.length, item.live || !Features.shared.isSecret(item) {
-            Text(words)
+            Text(said(words))
                 .font(.google(12, .semibold, like: .caption).monospacedDigit())
                 .foregroundStyle(item.live ? palette[.onPrimary] : .white)
                 .padding(.horizontal, 7)
@@ -297,7 +297,7 @@ struct FeedList<Top: View>: View {
     private func shelf(_ block: Block) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             if let title = block.title ?? (block.items.first?.kind == .short ? "Shorts" : nil) {
-                Text(title).font(.title1).foregroundStyle(palette[.onSurface]).padding(.horizontal, 20)
+                Text(said(title)).font(.title1).foregroundStyle(palette[.onSurface]).padding(.horizontal, 20)
                     .accessibilityAddTraits(.isHeader)
             }
             ScrollView(.horizontal) {

@@ -117,7 +117,7 @@ struct Chip: View {
 
     var body: some View {
         Button(action: action) {
-            Text(words)
+            Text(said(words))
                 .font(.label)
                 .lineLimit(1)
                 .fixedSize()
@@ -287,7 +287,7 @@ struct Waiting: View {
         VStack(spacing: 20) {
             if let problem {
                 Image("Crab").resizable().scaledToFit().frame(width: 96).accessibilityHidden(true)
-                Text(problem)
+                Text(said(problem))
                     .font(.words)
                     .foregroundStyle(palette[.onSurfaceVariant])
                     .multilineTextAlignment(.center)
@@ -423,7 +423,7 @@ struct Rows<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let title {
-                Text(title).font(.label).foregroundStyle(palette[.primary]).padding(.leading, 16)
+                Text(said(title)).font(.label).foregroundStyle(palette[.primary]).padding(.leading, 16)
             }
             // One sheet of glass for all of them: single ones would cost speed, and glass
             // next to glass looks broken.

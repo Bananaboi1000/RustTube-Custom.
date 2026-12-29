@@ -174,7 +174,7 @@ private struct CommentsSheet: View {
 
     private var head: some View {
         HStack(spacing: 8) {
-            Text(model.count ?? "Comments").font(.title1).foregroundStyle(palette[.onSurface]).accessibilityAddTraits(.isHeader)
+            Text(model.count ?? said("Comments")).font(.title1).foregroundStyle(palette[.onSurface]).accessibilityAddTraits(.isHeader)
             Spacer()
             ForEach(model.sorts, id: \.name) { way in Chip(words: way.name, isOn: way.chosen) { if !way.chosen { model.sort(way) } } }
         }
@@ -199,12 +199,12 @@ private struct CommentsSheet: View {
                 }
             }
         } else if comment.more != nil {
-            link(comment.replies.map { $0 == "1" ? "1 reply" : "\($0) replies" } ?? "Replies") { model.moreReplies(to: comment) }
+            link(comment.replies.map { $0 == "1" ? said("1 reply") : String(localized: "\($0) replies") } ?? "Replies") { model.moreReplies(to: comment) }
         }
     }
 
     private func link(_ words: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) { Text(words).font(.label).foregroundStyle(palette[.primary]).frame(minHeight: 32) }.buttonStyle(Soft())
+        Button(action: action) { Text(said(words)).font(.label).foregroundStyle(palette[.primary]).frame(minHeight: 32) }.buttonStyle(Soft())
     }
 
     /// The channel of whoever wrote it.
@@ -220,7 +220,7 @@ private struct CommentsSheet: View {
         VStack(alignment: .leading, spacing: 8) {
             if let problem = model.sendingProblem {
                 HStack {
-                    Text(problem).font(.small).foregroundStyle(palette[.onSurfaceVariant])
+                    Text(said(problem)).font(.small).foregroundStyle(palette[.onSurfaceVariant])
                     Spacer()
                     link("Copy, open YouTube") {
                         UIPasteboard.general.string = text

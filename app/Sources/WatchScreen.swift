@@ -341,7 +341,7 @@ private struct Timeline: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text(model.isLive ? "Live" : clock(dragged.map { $0 * model.length } ?? model.seconds) + (isSecret ? "" : " / " + clock(model.length)))
+                Text(model.isLive ? said("Live") : clock(dragged.map { $0 * model.length } ?? model.seconds) + (isSecret ? "" : " / " + clock(model.length)))
                     .font(.small.monospacedDigit())
                     .padding(.leading, 10)
                 if let chapter = model.chapter, !isSecret { Text("· " + chapter.title).font(.small).lineLimit(1) }
@@ -419,7 +419,7 @@ private struct Controls: View {
     }
 
     private func pill(_ words: String, _ icon: String) -> some View {
-        Label(words, systemImage: icon)
+        Label(said(words), systemImage: icon)
             .font(.label.monospacedDigit())
             .foregroundStyle(palette[.onPrimaryContainer])
             .padding(.horizontal, 14)
@@ -562,7 +562,7 @@ private struct Controls: View {
                 .allowsHitTesting(false)
             if let problem = model.problem {
                 VStack(spacing: 14) {
-                    Text(problem).font(.words).multilineTextAlignment(.center).lineLimit(4)
+                    Text(said(problem)).font(.words).multilineTextAlignment(.center).lineLimit(4)
                     Button("Try again") { model.retry() }.buttonStyle(MaterialButton(look: .filled))
                 }
                 .padding(.horizontal, 48)
@@ -627,7 +627,7 @@ private struct Controls: View {
                     Toggle("Skip silence", systemImage: "hare", isOn: $features.skipsSilence)
                 }
                 Picker("Sleep timer", selection: Binding(get: { model.sleep }, set: { model.set($0) })) {
-                    ForEach(Sleep.all, id: \.self) { Text($0.name).tag($0) }
+                    ForEach(Sleep.all, id: \.self) { Text(said($0.name)).tag($0) }
                 }
                 .pickerStyle(.menu)
                 Toggle("Loop", systemImage: "repeat", isOn: $model.loops)
@@ -646,7 +646,7 @@ private struct Controls: View {
             Image(systemName: icon).font(.system(size: 18, weight: .semibold)).frame(width: 44, height: 44)
         }
         .buttonStyle(Soft(scale: 0.82))
-        .accessibilityLabel(name)
+        .accessibilityLabel(said(name))
     }
 
     private func hideLater() {
@@ -750,7 +750,7 @@ private struct WatchPage: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 14) {
                 if part != .next {
-                    Text(isSecret ? "Title hidden, no spoilers" : model.page?.title ?? model.item?.title ?? "")
+                    Text(isSecret ? said("Title hidden, no spoilers") : model.page?.title ?? model.item?.title ?? "")
                         .font(.title1)
                         .foregroundStyle(palette[.onSurface])
                         .padding(.top, 16)
@@ -776,7 +776,7 @@ private struct WatchPage: View {
                     if let page = model.page {
                         ForEach(page.next.blocks.flatMap(\.items).filter { !features.hides($0) && !(hidesShorts && $0.kind == .short) }) { item in SmallCard(item: item) }
                     } else if let problem = model.pageProblem {
-                        Text(problem).font(.words).foregroundStyle(palette[.onSurfaceVariant])
+                        Text(said(problem)).font(.words).foregroundStyle(palette[.onSurfaceVariant])
                     } else {
                         Loader().frame(maxWidth: .infinity).padding(24)
                     }
@@ -834,7 +834,7 @@ private struct Coming: View {
             HStack {
                 Text(model.endsWithQueue ? "Your mix" : "Queue").font(.title1).foregroundStyle(palette[.onSurface])
                 Spacer()
-                Button("Clear") { withAnimation(Motion.spatial) { model.queue = [] } }.buttonStyle(MaterialButton(height: 36))
+                Button("Empty") { withAnimation(Motion.spatial) { model.queue = [] } }.buttonStyle(MaterialButton(height: 36))
             }
             ForEach(model.queue) { item in
                 HStack(spacing: 4) {
@@ -920,12 +920,12 @@ private struct Actions: View {
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: isOn ? icon + ".fill" : icon).symbolEffect(.bounce, value: isOn)
-                if let words { Text(words) }
+                if let words { Text(said(words)) }
             }
         }
         .buttonStyle(MaterialButton(isOn: isOn))
         .sensoryFeedback(.impact, trigger: isOn)
-        .accessibilityLabel(name.capitalized)
+        .accessibilityLabel(said(name.capitalized))
         .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }

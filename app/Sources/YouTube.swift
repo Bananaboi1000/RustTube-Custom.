@@ -52,11 +52,11 @@ enum Problem: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .offline: "No connection to YouTube. Check your internet and try again."
-        case .refused(let status): "YouTube did not answer the way it should (\(status))."
-        case .unreadable: "YouTube sent something RustTube can't read. There may be a new version of RustTube."
-        case .signedOut: "Sign in to see this."
-        case .youtube(let words): words
+        case .offline: said("No connection to YouTube. Check your internet and try again.")
+        case .refused(let status): String(localized: "YouTube did not answer the way it should (\(status)).")
+        case .unreadable: said("YouTube sent something RustTube can't read. There may be a new version of RustTube.")
+        case .signedOut: said("Sign in to see this.")
+        case .youtube(let words): said(words)
         }
     }
 }

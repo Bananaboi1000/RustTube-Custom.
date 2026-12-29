@@ -260,7 +260,7 @@ private struct Dock: View {
                 .scaleEffect(1 + 0.4 * lift, anchor: .bottom)
                 .offset(y: -8 * lift)
             if isOn {
-                Text(tab.name)
+                Text(said(tab.name))
                     .font(.google(11, .bold, like: .caption))
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
@@ -270,7 +270,7 @@ private struct Dock: View {
         }
         .foregroundStyle(isOn ? palette[.onSecondaryContainer] : palette[.onSurfaceVariant])
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(tab.name)
+        .accessibilityLabel(said(tab.name))
         .accessibilityAddTraits(router.tab == tab ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction { router.open(tab) }
     }

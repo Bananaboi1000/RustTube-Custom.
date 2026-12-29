@@ -4,6 +4,11 @@
 import Foundation
 import RustTubeCore
 
+/// The app's own words in the language of the phone, from Localizable.xcstrings. SwiftUI does
+/// that by itself for words in quotes, but not for those that are handed on. What isn't in
+/// there stays as it is.
+func said(_ words: String) -> String { Bundle.main.localizedString(forKey: words, value: words, table: nil) }
+
 enum Core {
     typealias Function = @convention(c) (UnsafePointer<UInt8>?, Int) -> RTBytes
 

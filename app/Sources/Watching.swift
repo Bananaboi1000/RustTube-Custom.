@@ -82,7 +82,7 @@ enum Sleep: Hashable {
     var name: String {
         switch self {
         case .never: "Off"
-        case .minutes(let minutes): "\(minutes) minutes"
+        case .minutes(let minutes): String(localized: "\(minutes) minutes")
         case .end: "End of the video"
         }
     }
@@ -152,7 +152,7 @@ struct WatchingPage: View {
         }
     }
 
-    private func height(_ height: Int) -> String { height == 0 ? "Automatic" : "Up to \(height)p" }
+    private func height(_ height: Int) -> String { height == 0 ? said("Automatic") : String(localized: "Up to \(height)p") }
 
     private func toggle(_ name: String, _ words: String, _ isOn: Binding<Bool>) -> some View {
         Toggle(isOn: isOn) { Explained(name: name, words: words) }.toggleStyle(MaterialSwitch()).row(palette)
@@ -162,12 +162,12 @@ struct WatchingPage: View {
         _ name: String, _ value: Binding<Value>, _ all: [Value], _ words: @escaping (Value) -> String
     ) -> some View {
         Menu {
-            Picker(name, selection: value) { ForEach(all, id: \.self) { Text(words($0)).tag($0) } }
+            Picker(said(name), selection: value) { ForEach(all, id: \.self) { Text(said(words($0))).tag($0) } }
         } label: {
             HStack {
-                Text(name).font(.title2).foregroundStyle(palette[.onSurface])
+                Text(said(name)).font(.title2).foregroundStyle(palette[.onSurface])
                 Spacer()
-                Text(words(value.wrappedValue)).font(.label).foregroundStyle(palette[.primary])
+                Text(said(words(value.wrappedValue))).font(.label).foregroundStyle(palette[.primary])
             }
             .row(palette)
         }

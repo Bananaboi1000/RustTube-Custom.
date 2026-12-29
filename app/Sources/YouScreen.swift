@@ -32,7 +32,7 @@ struct YouScreen: View {
                 Rows(title: "App") {
                     row("Look", "paintpalette", .look, "Theme, color, icon, dock, animation")
                     row("Privacy", "hand.raised", .privacy, "History, and who gets to know what")
-                    row("Updates", "arrow.down.circle", .updates, "Version \(Updates.mine)")
+                    row("Updates", "arrow.down.circle", .updates, String(localized: "Version \(Updates.mine)"))
                     row("About RustTube", "info.circle", .about, "Code, tweak, thanks")
                 }
                 if account.isSignedIn {
@@ -50,7 +50,7 @@ struct YouScreen: View {
         Button { Router.shared.show(place) } label: {
             HStack(spacing: 16) {
                 Image(systemName: icon).font(.system(size: 19)).foregroundStyle(palette[.primary]).frame(width: 28)
-                if let words { Explained(name: name, words: words) } else { Text(name).font(.title2).foregroundStyle(palette[.onSurface]) }
+                if let words { Explained(name: name, words: words) } else { Text(said(name)).font(.title2).foregroundStyle(palette[.onSurface]) }
                 Spacer()
                 Image(systemName: "chevron.right").font(.system(size: 13, weight: .bold)).foregroundStyle(palette[.outline])
             }
@@ -153,7 +153,7 @@ struct Page<Content: View>: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                Text(title).font(.headline1).foregroundStyle(palette[.onSurface]).accessibilityAddTraits(.isHeader)
+                Text(said(title)).font(.headline1).foregroundStyle(palette[.onSurface]).accessibilityAddTraits(.isHeader)
                 content
             }
             .padding(16)
@@ -171,8 +171,8 @@ struct Explained: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(name).font(.title2).foregroundStyle(palette[.onSurface])
-            Text(words).font(.small).foregroundStyle(palette[.onSurfaceVariant])
+            Text(said(name)).font(.title2).foregroundStyle(palette[.onSurface])
+            Text(said(words)).font(.small).foregroundStyle(palette[.onSurfaceVariant])
         }
         .multilineTextAlignment(.leading)
     }
@@ -202,7 +202,7 @@ private struct IconChoice: View {
                                 .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
                                 .padding(4)
                                 .overlay { RoundedRectangle(cornerRadius: 19, style: .continuous).strokeBorder(palette[.primary], lineWidth: 3).opacity(isOn ? 1 : 0) }
-                            Text(icon.name)
+                            Text(said(icon.name))
                                 .font(.google(12, isOn ? .semibold : .regular, like: .caption))
                                 .foregroundStyle(palette[.onSurface])
                                 .multilineTextAlignment(.center)
@@ -318,7 +318,7 @@ struct LookPage: View {
                 }
                 .frame(width: 60, height: 60)
                 .clipShape(RoundedRectangle(cornerRadius: isOn ? 20 : 30, style: .continuous))
-                Text(choice.name)
+                Text(said(choice.name))
                     .font(.google(12, isOn ? .semibold : .regular, like: .caption))
                     .foregroundStyle(palette[.onSurface])
                     .multilineTextAlignment(.center)
@@ -353,7 +353,7 @@ struct LookPage: View {
             ForEach(all, id: \.0) { value, name in
                 let isOn = choice.wrappedValue == value
                 Button { withAnimation(Motion.spatial) { choice.wrappedValue = value } } label: {
-                    Text(name)
+                    Text(said(name))
                         .font(.label)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)

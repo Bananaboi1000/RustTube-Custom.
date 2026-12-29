@@ -96,7 +96,7 @@ struct TimeSheet: View {
             ScrollView(.horizontal) {
                 HStack(spacing: 8) {
                     ForEach(TimeModel.choices, id: \.self) { minutes in
-                        Chip(words: "\(minutes) min", isOn: model.minutes == minutes) { model.minutes = minutes }
+                        Chip(words: String(localized: "\(minutes) min"), isOn: model.minutes == minutes) { model.minutes = minutes }
                     }
                 }
                 .glassGroup(8)
@@ -113,7 +113,7 @@ struct TimeSheet: View {
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
-                        Text("\(model.items.count == 1 ? "1 video" : "\(model.items.count) videos") · \(clock(model.length))")
+                        Text(verbatim: "\(model.items.count == 1 ? said("1 video") : String(localized: "\(model.items.count) videos")) · \(clock(model.length))")
                             .font(.label)
                             .foregroundStyle(palette[.primary])
                             .contentTransition(.numericText())

@@ -68,7 +68,7 @@ final class Features {
 
     func reveal(_ item: Item) { revealed.insert(item.id) }
 
-    func title(of item: Item) -> String { isSecret(item) ? "Title hidden, no spoilers" : item.title }
+    func title(of item: Item) -> String { isSecret(item) ? said("Title hidden, no spoilers") : item.title }
 
     // MARK: Folders
 
@@ -262,8 +262,8 @@ struct HabitsPage: View {
 
     private func words(_ habit: Features.Habit) -> String {
         var all: [String] = []
-        if let speed = habit.speed { all.append(speed == 1 ? "Normal speed" : "\(speed.formatted())×") }
-        if let captions = habit.captions { all.append(captions.isEmpty ? "No captions" : "Captions: \(languageName(captions))") }
+        if let speed = habit.speed { all.append(speed == 1 ? said("Normal speed") : "\(speed.formatted())×") }
+        if let captions = habit.captions { all.append(captions.isEmpty ? said("No captions") : String(localized: "Captions: \(languageName(captions))")) }
         return all.joined(separator: " · ")
     }
 }
