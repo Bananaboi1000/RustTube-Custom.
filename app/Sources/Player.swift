@@ -123,31 +123,35 @@ final class PlayerModel: NSObject {
     private func load(_ item: Item) {
         opening?.cancel()
         problem = nil
+        pageProblem = nil
         isWaiting = true
         opening = Task {
-            // Both at once: the video does not wait for the page, nor the other way round.
-            async let loaded = YouTube.shared.player(item.id)
-            async let page = YouTube.shared.page(item.id)
-            do {
-                let loaded = try await loaded
-                try Task.checkCancellation()
-                play(loaded)
-            } catch is CancellationError {
-                return
-            } catch {
-                isWaiting = false
-                problem = error.localizedDescription
-            }
-            do {
-                let page = try await page
-                try Task.checkCancellation()
-                withAnimation(Motion.effect) { self.page = page }
-                fill(item.id, from: page)
-            } catch is CancellationError {
-                return
-            } catch {
-                pageProblem = error.localizedDescription
-            }
+            // Both at once, and each shows up as soon as it is there.
+            async let video: Void = loadVideo(item.id)
+            async let page: Void = loadPage(item.id)
+            _ = await (video, page)
+        }
+    }
+
+    private func loadVideo(_ id: String) async {
+        do {
+            let loaded = try await YouTube.shared.player(id)
+            if !Task.isCancelled, item?.id == id { play(loaded) }
+        } catch {
+            guard !Task.isCancelled, item?.id == id else { return }
+            isWaiting = false
+            problem = error.localizedDescription
+        }
+    }
+
+    private func loadPage(_ id: String) async {
+        do {
+            let page = try await YouTube.shared.page(id)
+            guard !Task.isCancelled, item?.id == id else { return }
+            withAnimation(Motion.effect) { self.page = page }
+            fill(id, from: page)
+        } catch {
+            if !Task.isCancelled, item?.id == id { pageProblem = error.localizedDescription }
         }
     }
 
