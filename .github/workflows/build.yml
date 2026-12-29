@@ -183,10 +183,11 @@ jobs:
           if-no-files-found: ignore
 
   # Puts the files into a draft release, which only people who can write to this
-  # repository see. A real release is made by hand from it.
+  # repository see. A real release is made by hand from it. Each app on its own, so that
+  # nobody waits for the other one.
   handout:
     name: Test files
-    needs: [app, tv]
+    needs: app
     # Also when the pictures failed, but not when someone stopped the build.
     if: ${{ !cancelled() && github.event.pull_request.head.repo.fork != true }}
     runs-on: ubuntu-latest
@@ -197,13 +198,26 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
+      - uses: actions/checkout@v5
       - uses: actions/download-artifact@v8
         with:
           path: files
-      - run: |
-          mkdir -p files && find files -type f
-          for one in pictures tv-pictures; do
-            if [ -d "files/$one" ]; then (cd "files/$one" && zip -qr "../../$one.zip" .); fi
-          done
-          gh release view test-build > /dev/null 2>&1 || gh release create test-build --draft --title "Test build" --notes "The newest build of a pull request, for trying."
-          find . -maxdepth 3 -type f \( -name '*.ipa' -o -name '*.tar.gz' -o -name '*pictures.zip' \) -print0 | xargs -0 -r gh release upload test-build --clobber
+      - run: ./tools/handout.sh files RustTube.ipa RustTube-simulator.tar.gz RustTube-with-extra-simulator.tar.gz pictures
+
+  handout-tv:
+    name: Test files for Apple TV
+    needs: tv
+    if: ${{ !cancelled() && github.event.pull_request.head.repo.fork != true }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v8
+        with:
+          path: files
+      - run: ./tools/handout.sh files RustTubeTV.ipa tv-pictures

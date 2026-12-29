@@ -67,7 +67,8 @@ final class RemoteTests: XCTestCase {
 
     func testSettings() {
         start("-mode", "dark", "-tab", "settings")
-        let shorts = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Hide Shorts'")).firstMatch
+        // For iOS a button that can be on or off is a switch.
+        let shorts = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Hide Shorts'")).firstMatch
         XCTAssertTrue(shorts.waitForExistence(timeout: 20))
         for _ in 0..<14 where !shorts.hasFocus { press(.down) }
         XCTAssertTrue(shorts.hasFocus, "The remote doesn't get to Hide Shorts")
