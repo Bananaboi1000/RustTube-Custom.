@@ -334,7 +334,7 @@ private struct Timeline: View {
     @Binding var dragged: Double?
     var touched: () -> Void
     @State private var model = PlayerModel.shared
-    @State private var door = Door.shared
+    @State private var sponsor = Sponsor.shared
 
     private var isSecret: Bool { Features.shared.isSecret(model.item) }
 
@@ -345,7 +345,7 @@ private struct Timeline: View {
 
     private var marks: [WavyBar.Mark] {
         guard model.length > 0 else { return [] }
-        return door.marks.map { WavyBar.Mark(start: $0.start / model.length, end: $0.end / model.length, color: $0.color) }
+        return sponsor.parts.map { WavyBar.Mark(start: $0.start / model.length, end: $0.end / model.length, color: Sponsor.color(of: $0.kind)) }
     }
 
     var body: some View {
@@ -395,7 +395,7 @@ private struct Controls: View {
     var insets: EdgeInsets
     var minimize: () -> Void
     @State private var model = PlayerModel.shared
-    @State private var door = Door.shared
+    @State private var sponsor = Sponsor.shared
     @State private var features = Features.shared
     @State private var pip = PiP.shared
     @State private var isShown = true
@@ -463,7 +463,7 @@ private struct Controls: View {
             if model.isQuiet, !model.isHeld { pill("Silence", "hare.fill").frame(maxHeight: .infinity, alignment: .top).padding(.top, 14) }
             if model.isHeld { pill(Speeds.name(model.heldSpeed), "forward.fill").frame(maxHeight: .infinity, alignment: .top).padding(.top, 14) }
             if let level { pill("\(Int(level.value * 100)) %", level.icon) }
-            if let next = model.upNext { UpNext(item: next) } else if let answer = door.answer { show(answer) }
+            if let next = model.upNext { UpNext(item: next) } else if let offer = sponsor.offer { show(offer) }
         }
         .onAppear(perform: hideLater)
         .onDisappear {
@@ -476,9 +476,12 @@ private struct Controls: View {
 
     private var isVisible: Bool { isShown || model.problem != nil }
 
-    /// "Skip sponsor" and the like, from a tweak.
-    private func show(_ answer: Door.Answer) -> some View {
-        Button(action: answer.action) { Label(answer.words, systemImage: answer.icon) }
+    /// Skips a part, or brings back one that was skipped.
+    private func show(_ offer: Sponsor.Offer) -> some View {
+        let name = sponsor.name(of: offer.part.kind)
+        return Button { sponsor.answer() } label: {
+            Label(offer.isSkipped ? String(localized: "Skipped: \(name)") : String(localized: "Skip: \(name)"), systemImage: offer.isSkipped ? "arrow.uturn.backward" : "forward.end.fill")
+        }
             .buttonStyle(MaterialButton())
             .lineLimit(1)
             .transition(.move(edge: .trailing).combined(with: .opacity))
@@ -603,7 +606,6 @@ private struct Controls: View {
             if isWide { Text(model.item.map(features.title) ?? "").font(.title2).lineLimit(1) }
             Spacer()
             if PiP.isSupported, pip.hasButton { round("pip.enter", "PiP") { pip.open() } }
-            ForEach(door.buttons) { extra in round(extra.icon, extra.name, action: extra.action) }
             Menu {
                 Picker("Quality", selection: Binding(get: { model.limit }, set: { model.choose($0) })) {
                     Text("Automatic").tag(Int?.none)

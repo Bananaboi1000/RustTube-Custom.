@@ -94,7 +94,9 @@ struct WatchingPage: View {
     @State private var watching = Watching.shared
     @State private var pip = PiP.shared
     @State private var features = Features.shared
+    @State private var sponsor = Sponsor.shared
     @Environment(\.palette) private var palette
+    @Environment(\.isGlass) private var isGlass
 
     var body: some View {
         Page(title: "Watching") {
@@ -110,6 +112,16 @@ struct WatchingPage: View {
                     toggle("PiP button", "A button over the video. The video then plays above your other apps.", $pip.hasButton)
                     toggle("Open PiP by itself", "When you leave the app while a video plays.", $pip.opensItself)
                 }
+            }
+            Rows(title: "SponsorBlock") {
+                toggle("SponsorBlock", "Jumps over parts that other viewers have marked.", $sponsor.isOn.animation(Motion.spatial))
+                if sponsor.isOn { ForEach(Sponsor.kinds) { kind($0) } }
+            }
+            if sponsor.isOn {
+                Text("SponsorBlock only gets four letters of a scrambled video id, so it can't tell what you watch.")
+                    .font(.small)
+                    .foregroundStyle(palette[.onSurfaceVariant])
+                    .padding(.horizontal, 16)
             }
             Rows(title: "Speed and quality") {
                 choice("Speed", $watching.usualSpeed, Speeds.all.map(Double.init)) { Speeds.name(Float($0)) }
@@ -150,6 +162,30 @@ struct WatchingPage: View {
                 toggle("Dislikes", "From Return YouTube Dislike, which gets to know the video.", $watching.showsDislikes)
             }
         }
+    }
+
+    private func kind(_ kind: Sponsor.Kind) -> some View {
+        HStack(spacing: 12) {
+            Circle().fill(kind.color).frame(width: 12, height: 12).accessibilityHidden(true)
+            Explained(name: kind.name, words: kind.words)
+            Spacer(minLength: 8)
+            Menu {
+                Picker(said(kind.name), selection: Binding(get: { sponsor.way(of: kind.id) }, set: { sponsor.set($0, for: kind.id) })) {
+                    ForEach(Sponsor.Way.allCases, id: \.self) { Text(said($0.name)).tag($0) }
+                }
+            } label: {
+                Text(said(sponsor.way(of: kind.id).name))
+                    .font(.label)
+                    .lineLimit(1)
+                    .foregroundStyle(palette[.onSecondaryContainer])
+                    .padding(.horizontal, 14)
+                    .frame(minWidth: 64, minHeight: 36)
+                    .background(palette[.secondaryContainer].opacity(isGlass ? 0.6 : 1), in: Capsule())
+            }
+            .accessibilityLabel(said(kind.name))
+            .accessibilityValue(said(sponsor.way(of: kind.id).name))
+        }
+        .row(palette)
     }
 
     private func height(_ height: Int) -> String { height == 0 ? said("Automatic") : String(localized: "Up to \(height)p") }

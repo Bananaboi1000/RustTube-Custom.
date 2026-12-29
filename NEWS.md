@@ -4,6 +4,7 @@ The button "Publish" on GitHub shows the part of the current version.
 
 ## 0.3.4
 
+- SponsorBlock is built in: turn it on under You > Watching. RustTube no longer needs the tweak
 - Your channels with their pictures above the subscriptions: tap one to see only its videos
 - Playlists, "Watch later" and liked videos under You
 - Read the comments and watch at the same time: they stay below the video

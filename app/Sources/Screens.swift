@@ -38,7 +38,6 @@ final class Router {
         case privacy
         case about
         case updates
-        case extra
         case shorts
     }
 

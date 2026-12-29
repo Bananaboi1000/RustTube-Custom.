@@ -21,7 +21,6 @@ enum Trying {
         case "about": Router.shared.show(.about)
         case "updates": Router.shared.show(.updates)
         case "lists": Router.shared.show(.lists)
-        case "extra": Router.shared.show(.extra)
         default: break
         }
         if wish.bool(forKey: "account") { Subscribed.shared.showDemo() }

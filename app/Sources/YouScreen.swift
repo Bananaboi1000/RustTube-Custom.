@@ -5,7 +5,6 @@ import SwiftUI
 
 struct YouScreen: View {
     @State private var account = Account.shared
-    @State private var door = Door.shared
     @Environment(\.palette) private var palette
     @Environment(\.bottomRoom) private var bottomRoom
 
@@ -25,15 +24,14 @@ struct YouScreen: View {
                     SignInCard()
                 }
                 Rows(title: "Videos") {
-                    row("Watching", "play.rectangle", .watching, "PiP, captions, language, quality")
+                    row("Watching", "play.rectangle", .watching, "PiP, SponsorBlock, captions, quality")
                     row("Lists and Shorts", "rectangle.stack", .lists, "Time mix, folders, hidden words, no spoilers")
-                    if let name = door.name { row(name, "puzzlepiece.extension", .extra, "SponsorBlock") }
                 }
                 Rows(title: "App") {
                     row("Look", "paintpalette", .look, "Theme, color, icon, dock, animation")
                     row("Privacy", "hand.raised", .privacy, "History, and who gets to know what")
                     row("Updates", "arrow.down.circle", .updates, String(localized: "Version \(Updates.mine)"))
-                    row("About RustTube", "info.circle", .about, "Code, tweak, thanks")
+                    row("About RustTube", "info.circle", .about, "Code and thanks")
                 }
                 if account.isSignedIn {
                     Button("Sign out") { account.signOut() }.buttonStyle(MaterialButton())
@@ -410,9 +408,7 @@ struct PrivacyPage: View {
             }
             Rows(title: "Someone else who is asked") {
                 fact("Return YouTube Dislike", "Counts the dislikes. It gets the id of each video you open, but not your name. You can turn it off under Watching.")
-                if Door.shared.name != nil {
-                    fact("SponsorBlock", "Belongs to the tweak you added. It gets four letters of a scrambled video id, so it can't tell what you watch, and sees your internet address. You can turn it off in the tweak's settings.")
-                }
+                fact("SponsorBlock", "Only when you turn it on under Watching. It gets four letters of a scrambled video id, so it can't tell what you watch, and sees your internet address.")
                 fact("GitHub", "Is asked once a day whether there is a new version. It sees your internet address, as every website does. You can turn it off under Updates.")
             }
             Rows(title: "Good to know") {
@@ -438,15 +434,11 @@ struct AboutPage: View {
             }
             Rows(title: "On GitHub") {
                 link("RustTube", "This app. Open source, GPL-3.0", "https://github.com/TrapNewz/RustTube-iOS")
-                link("RustTube Extra", "The tweak for RustTube and YouTube's own app: SponsorBlock and more", "https://github.com/TrapNewz/RustTube-Extra")
-            }
-            Rows(title: "Add the tweak to RustTube or YouTube") {
-                link("1. Get the tweak", "Download RustTubeExtra.deb from GitHub.", "https://github.com/TrapNewz/RustTube-Extra/releases")
-                Explained(name: "2. Open Feather", words: "Start signing RustTube, or your own YouTube IPA without other tweaks.").row(palette)
-                Explained(name: "3. Add the file", words: "Choose Tweaks, add RustTubeExtra.deb, then sign and install. In RustTube it shows up under You.").row(palette)
+                link("RustTube Extra", "A tweak for YouTube's own app. RustTube doesn't need it.", "https://github.com/TrapNewz/RustTube-Extra")
             }
             Rows(title: "Thanks to") {
                 link("Opaline by verback2308", "Showed how to play videos and sign in. GPL-3.0", "https://github.com/verback2308/Opaline")
+                link("SponsorBlock", "Its community marks the parts to skip. CC BY-NC-SA 4.0", "https://sponsor.ajay.app")
                 link("YTKACE", "Showed how to reach YouTube's streams. MIT", "https://github.com/itzzace/ytkace")
                 link("Google Sans Flex", "The font. SIL Open Font License", "https://fonts.google.com/specimen/Google+Sans+Flex")
             }

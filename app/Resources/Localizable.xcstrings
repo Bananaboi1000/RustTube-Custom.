@@ -231,29 +231,6 @@
         }
       }
     },
-    "1. Get the tweak": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "1. Get the tweak"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "1. Prends le tweak"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "1. 获取插件"
-          }
-        }
-      }
-    },
     "1. Scan the picture, or open %@\n2. Type in this code:": {
       "extractionState": "manual",
       "localizations": {
@@ -273,52 +250,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "1. 扫描图片，或打开 %@\n2. 输入此代码："
-          }
-        }
-      }
-    },
-    "2. Open Feather": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "2. Open Feather"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "2. Ouvre Feather"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "2. 打开 Feather"
-          }
-        }
-      }
-    },
-    "3. Add the file": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "3. Add the file"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "3. Ajoute le fichier"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "3. 添加文件"
           }
         }
       }
@@ -388,6 +319,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "继续观看视频时的简短回顾。需要 Apple 智能，此 iPhone 不支持或未开启。"
+          }
+        }
+      }
+    },
+    "A tweak for YouTube's own app. RustTube doesn't need it.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A tweak for YouTube's own app. RustTube doesn't need it."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un tweak pour l'app YouTube. RustTube n'en a pas besoin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用于 YouTube 官方应用的插件，RustTube 不需要它。"
           }
         }
       }
@@ -480,29 +434,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "添加公开评论"
-          }
-        }
-      }
-    },
-    "Add the tweak to RustTube or YouTube": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Add the tweak to RustTube or YouTube"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ajouter le tweak à RustTube ou YouTube"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "把插件加入 RustTube 或 YouTube"
           }
         }
       }
@@ -921,29 +852,6 @@
         }
       }
     },
-    "Belongs to the tweak you added. It gets four letters of a scrambled video id, so it can't tell what you watch, and sees your internet address. You can turn it off in the tweak's settings.": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Belongs to the tweak you added. It gets four letters of a scrambled video id, so it can't tell what you watch, and sees your internet address. You can turn it off in the tweak's settings."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fait partie du tweak que tu as ajouté. Il reçoit quatre lettres d'un identifiant brouillé, donc il ne sait pas ce que tu regardes, et voit ton adresse internet. Tu peux le désactiver dans les réglages du tweak."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "属于你添加的插件。它只得到打乱后的视频编号中的四个字符，因此不知道你在看什么，但能看到你的网络地址。可在插件设置中关闭。"
-          }
-        }
-      }
-    },
     "Below the video": {
       "extractionState": "manual",
       "localizations": {
@@ -1197,29 +1105,6 @@
         }
       }
     },
-    "Choose Tweaks, add RustTubeExtra.deb, then sign and install. In RustTube it shows up under You.": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Choose Tweaks, add RustTubeExtra.deb, then sign and install. In RustTube it shows up under You."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Choisis Tweaks, ajoute RustTubeExtra.deb, puis signe et installe. Dans RustTube, il apparaît sous Toi."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "选择 Tweaks，添加 RustTubeExtra.deb，然后签名并安装。在 RustTube 中会显示在“我的”里。"
-          }
-        }
-      }
-    },
     "Clear": {
       "extractionState": "manual",
       "localizations": {
@@ -1289,25 +1174,25 @@
         }
       }
     },
-    "Code, tweak, thanks": {
+    "Code and thanks": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Code, tweak, thanks"
+            "value": "Code and thanks"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Code, tweak, remerciements"
+            "value": "Code et remerciements"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "代码、插件、致谢"
+            "value": "代码与致谢"
           }
         }
       }
@@ -1791,29 +1676,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "不再提醒更新"
-          }
-        }
-      }
-    },
-    "Download RustTubeExtra.deb from GitHub.": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Download RustTubeExtra.deb from GitHub."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Télécharge RustTubeExtra.deb sur GitHub."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "从 GitHub 下载 RustTubeExtra.deb。"
           }
         }
       }
@@ -3014,6 +2876,29 @@
         }
       }
     },
+    "Its community marks the parts to skip. CC BY-NC-SA 4.0": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Its community marks the parts to skip. CC BY-NC-SA 4.0"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sa communauté marque les passages à sauter. CC BY-NC-SA 4.0"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "由其社区标记要跳过的片段。CC BY-NC-SA 4.0"
+          }
+        }
+      }
+    },
     "Jokes and detours. Skips a lot": {
       "extractionState": "manual",
       "localizations": {
@@ -3796,29 +3681,6 @@
         }
       }
     },
-    "Mute": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mute"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Couper le son"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "静音"
-          }
-        }
-      }
-    },
     "Name, like Gaming": {
       "extractionState": "manual",
       "localizations": {
@@ -4555,6 +4417,29 @@
         }
       }
     },
+    "Only when you turn it on under Watching. It gets four letters of a scrambled video id, so it can't tell what you watch, and sees your internet address.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only when you turn it on under Watching. It gets four letters of a scrambled video id, so it can't tell what you watch, and sees your internet address."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seulement si tu l'actives sous Lecture. Il reçoit quatre lettres d'un identifiant brouillé, donc il ne sait pas ce que tu regardes, et voit ton adresse internet."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅当你在“观看”中开启时。它只得到打乱后的视频编号中的四个字符，因此不知道你在看什么，但能看到你的网络地址。"
+          }
+        }
+      }
+    },
     "Open GitHub": {
       "extractionState": "manual",
       "localizations": {
@@ -4762,25 +4647,25 @@
         }
       }
     },
-    "PiP, captions, language, quality": {
+    "PiP, SponsorBlock, captions, quality": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "PiP, captions, language, quality"
+            "value": "PiP, SponsorBlock, captions, quality"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "PiP, sous-titres, langue, qualité"
+            "value": "PiP, SponsorBlock, sous-titres, qualité"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "画中画、字幕、语言、画质"
+            "value": "画中画、SponsorBlock、字幕、画质"
           }
         }
       }
@@ -6303,6 +6188,52 @@
         }
       }
     },
+    "Skip: %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skip: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passer : %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跳过：%@"
+          }
+        }
+      }
+    },
+    "Skipped: %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skipped: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passé : %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已跳过：%@"
+          }
+        }
+      }
+    },
     "Sleep timer": {
       "extractionState": "manual",
       "localizations": {
@@ -6575,29 +6506,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "体育"
-          }
-        }
-      }
-    },
-    "Start signing RustTube, or your own YouTube IPA without other tweaks.": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Start signing RustTube, or your own YouTube IPA without other tweaks."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Commence à signer RustTube, ou ton propre IPA YouTube sans autres tweaks."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "开始签名 RustTube，或你自己的不带其他插件的 YouTube IPA。"
           }
         }
       }
@@ -7062,52 +6970,6 @@
         }
       }
     },
-    "The tweak for RustTube and YouTube's own app: SponsorBlock and more": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The tweak for RustTube and YouTube's own app: SponsorBlock and more"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Le tweak pour RustTube et l'app YouTube : SponsorBlock et plus"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "用于 RustTube 和 YouTube 官方应用的插件：SponsorBlock 等"
-          }
-        }
-      }
-    },
-    "The tweak you added when you signed RustTube.": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The tweak you added when you signed RustTube."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Le tweak que tu as ajouté en signant RustTube."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "你在签名 RustTube 时添加的插件。"
-          }
-        }
-      }
-    },
     "The version on this iPhone.": {
       "extractionState": "manual",
       "localizations": {
@@ -7265,29 +7127,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "本应用。开源，GPL-3.0"
-          }
-        }
-      }
-    },
-    "This device has no PiP.": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This device has no PiP."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cet appareil n'a pas PiP."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "此设备不支持画中画。"
           }
         }
       }

@@ -193,7 +193,6 @@ private struct TabPage: View {
         case .privacy: PrivacyPage()
         case .about: AboutPage()
         case .updates: UpdatesPage()
-        case .extra: ExtraPage()
         case .shorts: ShortsScreen(tab: tab, isPushed: true)
         }
     }

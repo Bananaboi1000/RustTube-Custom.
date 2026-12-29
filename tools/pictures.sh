@@ -34,6 +34,7 @@ picture shorts 12 -mode dark -shortsTab YES -tab shorts
 picture you 4 -mode dark -tab you
 picture look 5 -mode dark -tab you -page look -color violet
 picture watching 4 -mode dark -tab you -page watching
+picture sponsor 4 -mode dark -tab you -page watching -sponsorBlock YES
 picture about 4 -mode dark -tab you -page about
 picture lists 4 -mode dark -tab you -page lists
 picture updates 4 -mode dark -tab you -page updates
