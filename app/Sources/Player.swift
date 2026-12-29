@@ -67,6 +67,9 @@ final class PlayerModel: NSObject {
     @ObservationIgnored private var watchingItem: Set<AnyCancellable> = []
     @ObservationIgnored private var history: History?
     @ObservationIgnored private var startAt = 0.0
+    /// While it jumps, the player still tells the old time.
+    @ObservationIgnored private var isJumping = false
+    @ObservationIgnored private var jumps = 0
 
     /// The ways to play one video, best first. If one fails, the next is tried.
     private enum Way {
@@ -269,7 +272,9 @@ final class PlayerModel: NSObject {
         watch(next)
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         try? AVAudioSession.sharedInstance().setActive(true)
+        isJumping = false
         player.replaceCurrentItem(with: next)
+        note("opens another way, \(ways.count) left, from \(startAt)")
         if startAt > 0 { player.seek(to: CMTime(seconds: startAt, preferredTimescale: 600)) }
         player.playImmediately(atRate: speed)
     }
@@ -294,10 +299,18 @@ final class PlayerModel: NSObject {
         let time = min(max(time, 0), max(length - 0.2, 0))
         seconds = time
         hasEnded = false
+        isJumping = true
+        jumps += 1
+        let mine = jumps
+        note("jumps to \(time)")
         // The nearest picture that is quick to reach is good enough.
         let slack = CMTime(seconds: 0.5, preferredTimescale: 600)
-        player.seek(to: CMTime(seconds: time, preferredTimescale: 600), toleranceBefore: slack, toleranceAfter: slack) { _ in
-            Task { @MainActor in self.updateLockScreen() }
+        player.seek(to: CMTime(seconds: time, preferredTimescale: 600), toleranceBefore: slack, toleranceAfter: slack) { arrived in
+            Task { @MainActor in
+                self.note("jump \(mine) arrived: \(arrived)")
+                if mine == self.jumps { self.isJumping = false }
+                self.updateLockScreen()
+            }
         }
     }
 
@@ -329,6 +342,7 @@ final class PlayerModel: NSObject {
         player.publisher(for: \.timeControlStatus).receive(on: RunLoop.main).sink { [weak self] status in
             guard let self, item != nil else { return }
             isPlaying = status != .paused
+            note("is \(status.rawValue), waits for \(player.reasonForWaitingToPlay?.rawValue ?? "nothing"), at \(seconds)")
             if player.currentItem != nil { isWaiting = status == .waitingToPlayAtSpecifiedRate }
             if status == .playing {
                 hasEnded = false
@@ -339,7 +353,7 @@ final class PlayerModel: NSObject {
 
         player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 4), queue: .main) { [weak self] time in
             MainActor.assumeIsolated {
-                guard let self, self.player.currentItem != nil, time.isNumeric else { return }
+                guard let self, self.player.currentItem != nil, time.isNumeric, !self.isJumping else { return }
                 self.seconds = time.seconds
                 self.jump()
                 self.report(isLast: false)
@@ -372,7 +386,9 @@ final class PlayerModel: NSObject {
         new.publisher(for: \.status).receive(on: RunLoop.main).sink { [weak self] status in
             guard let self, player.currentItem === new else { return }
             switch status {
-            case .failed: tryNextWay()
+            case .failed:
+                note("failed: \(new.error.map(String.init(describing:)) ?? "?")")
+                goOn()
             case .readyToPlay:
                 let duration = new.duration.seconds
                 if duration.isFinite, duration > 0 { length = duration }
@@ -386,6 +402,38 @@ final class PlayerModel: NSObject {
                 self?.finish()
             }
             .store(in: &watchingItem)
+        NotificationCenter.default.publisher(for: AVPlayerItem.failedToPlayToEndTimeNotification, object: new)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] message in
+                self?.note("broke off: \(message.userInfo ?? [:])")
+                self?.goOn()
+            }
+            .store(in: &watchingItem)
+        #if DEBUG
+        for name in [AVPlayerItem.newErrorLogEntryNotification, AVPlayerItem.newAccessLogEntryNotification, AVPlayerItem.playbackStalledNotification] {
+            NotificationCenter.default.publisher(for: name, object: new).receive(on: RunLoop.main).sink { [weak self] _ in
+                let error = new.errorLog()?.events.last
+                let access = new.accessLog()?.events.last
+                self?.note(
+                    "\(name.rawValue): error \(error?.errorStatusCode ?? 0) \(error?.errorDomain ?? "") \(error?.errorComment ?? ""),"
+                        + " loads \(Int(access?.observedBitrate ?? 0)) of \(Int(access?.indicatedBitrate ?? 0)), stalls \(access?.numberOfStalls ?? 0)"
+                )
+            }.store(in: &watchingItem)
+        }
+        #endif
+    }
+
+    /// Another way to play it, from the same second.
+    private func goOn() {
+        if seconds > 0 { startAt = seconds }
+        tryNextWay()
+    }
+
+    /// Tells a simulator what the player does. Not part of the app people get.
+    private func note(_ words: @autoclosure () -> String) {
+        #if DEBUG
+        FileHandle.standardError.write(Data("[player] \(words())\n".utf8))
+        #endif
     }
 
     // MARK: Jumping over parts

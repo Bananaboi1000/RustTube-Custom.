@@ -212,8 +212,11 @@ private struct Controls: View {
             }
         }
         .transition(.move(edge: .trailing).combined(with: .opacity))
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-        .padding(.trailing, isWide ? max(insets.trailing, 16) : 12)
+        .lineLimit(1)
+        // Upright there is little room: with the controls it goes between the buttons at the top.
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: isShown && !isWide ? .top : .bottomTrailing)
+        .padding(.horizontal, isWide ? max(insets.trailing, 16) : isShown ? 96 : 12)
+        .padding(.top, 2)
         .padding(.bottom, isShown ? 76 : 16)
     }
 

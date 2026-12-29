@@ -275,8 +275,9 @@ struct WavyBar: View {
                             finger = place
                             dragged(place)
                         }
-                        .onEnded { _ in
-                            if let finger { seek(finger) }
+                        .onEnded { touch in
+                            // From the touch itself: a quick tap ends before the state is set.
+                            seek(min(max(touch.location.x / max(area.size.width, 1), 0), 1))
                             finger = nil
                             dragged(nil)
                         }
