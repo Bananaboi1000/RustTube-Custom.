@@ -54,6 +54,15 @@ jobs:
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build/sim CODE_SIGNING_ALLOWED=NO build | tee build/sim.log | grep -E 'error:|warning: .*app/Sources|BUILD' || (tail -60 build/sim.log; exit 1)
 
+      # For trying the app in a simulator elsewhere
+      - name: Pack the simulator app
+        run: tar -czf build/RustTube-simulator.tar.gz -C build/sim/Build/Products/Debug-iphonesimulator RustTube.app
+
+      - uses: actions/upload-artifact@v7
+        with:
+          path: build/RustTube-simulator.tar.gz
+          archive: false
+
       - name: Take pictures
         run: ./tools/pictures.sh build/sim/Build/Products/Debug-iphonesimulator/RustTube.app build/pictures
 
@@ -68,12 +77,12 @@ jobs:
           (cd build/ipa && zip -qry ../RustTube.ipa Payload)
           ls -lh build/RustTube.ipa
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
-          name: RustTube-ipa
           path: build/RustTube.ipa
+          archive: false
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: pictures
