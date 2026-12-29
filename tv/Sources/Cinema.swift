@@ -20,6 +20,8 @@ final class Cinema: NSObject, AVPlayerViewControllerDelegate {
     @ObservationIgnored let screen = AVPlayerViewController()
     @ObservationIgnored private let player = AVPlayer()
     @ObservationIgnored private let words = CaptionLabel()
+    /// Where the captions end, above the lower edge.
+    @ObservationIgnored private var floor: NSLayoutConstraint?
 
     /// What YouTube suggests after this one. The old list stays until the new one is there.
     private(set) var suggestions: [Item] = []
@@ -88,9 +90,11 @@ final class Cinema: NSObject, AVPlayerViewControllerDelegate {
         screen.loadViewIfNeeded()
         if let area = screen.contentOverlayView {
             area.addSubview(words)
+            let floor = words.bottomAnchor.constraint(equalTo: area.bottomAnchor, constant: Self.low)
+            self.floor = floor
             NSLayoutConstraint.activate([
+                floor,
                 words.centerXAnchor.constraint(equalTo: area.centerXAnchor),
-                words.bottomAnchor.constraint(equalTo: area.bottomAnchor, constant: -90),
                 words.widthAnchor.constraint(lessThanOrEqualTo: area.widthAnchor, multiplier: 0.72),
             ])
         }
@@ -687,6 +691,23 @@ final class Cinema: NSObject, AVPlayerViewControllerDelegate {
                 await YouTube.shared.report(history.addresses.progress, play: history.play, from: history.from, seconds: seconds, started: false, key: key)
             }
             if time != .invalid { UIApplication.shared.endBackgroundTask(time) }
+        }
+    }
+
+    // MARK: Controls
+
+    private static let low: CGFloat = -90
+    /// Above the title, the time line and the tabs.
+    private static let high: CGFloat = -490
+
+    /// The captions make room for the controls.
+    nonisolated func playerViewController(
+        _ controller: AVPlayerViewController, willTransitionToVisibilityOfTransportBar isVisible: Bool,
+        with coordinator: any AVPlayerViewControllerAnimationCoordinator
+    ) {
+        MainActor.assumeIsolated {
+            floor?.constant = isVisible ? Self.high : Self.low
+            coordinator.addCoordinatedAnimations({ controller.contentOverlayView?.layoutIfNeeded() }, completion: nil)
         }
     }
 

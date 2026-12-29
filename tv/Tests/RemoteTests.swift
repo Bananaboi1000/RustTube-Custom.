@@ -34,6 +34,17 @@ final class RemoteTests: XCTestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: "hasFocus == true")).firstMatch
     }
 
+    /// Anything with these words, whatever kind of thing tvOS makes of it.
+    private func thing(_ words: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", words)).firstMatch
+    }
+
+    /// Down until a video is chosen. "Continue watching" is there or not.
+    private func goToVideo() {
+        for _ in 0..<8 where !chosen.label.contains("views") { press(.down) }
+        XCTAssertTrue(chosen.label.contains("views"), "The remote doesn't get to a video, but to \(chosen.label)")
+    }
+
     func testHome() {
         start("-mode", "dark")
         XCTAssertTrue(app.buttons["Music"].waitForExistence(timeout: 30))
@@ -141,8 +152,8 @@ final class RemoteTests: XCTestCase {
         Thread.sleep(forTimeInterval: 12)
         press(.down)
         picture("player-info")
-        press(.down)
-        picture("player-info-further")
+        press(.right)
+        picture("player-chapters")
         press(.right)
         picture("player-more")
         press(.down)
@@ -157,8 +168,8 @@ final class RemoteTests: XCTestCase {
     func testLightPlayer() {
         start("-mode", "light", "-demo", "YES")
         Thread.sleep(forTimeInterval: 12)
-        press(.down, 2)
-        press(.right)
+        press(.down)
+        press(.right, 2)
         picture("player-more-light")
         leavePlayer()
     }
@@ -168,13 +179,14 @@ final class RemoteTests: XCTestCase {
         start("-mode", "dark", "-hidesShorts", "YES")
         XCTAssertTrue(app.buttons["Music"].waitForExistence(timeout: 30))
         Thread.sleep(forTimeInterval: 8)
-        press(.down, 3)
+        goToVideo()
         picture("shorts-hidden")
         XCUIRemote.shared.press(.select, forDuration: 1.5)
-        let channel = app.buttons["Go to channel"]
+        let channel = thing("Go to channel")
         XCTAssertTrue(channel.waitForExistence(timeout: 5), "A long press offers nothing")
         picture("long-press")
-        for _ in 0..<4 where !channel.hasFocus { press(.down) }
+        // The second of two
+        press(.down)
         press(.select)
         picture("channel-loading", after: 0.5)
         picture("channel", after: 6)
@@ -192,7 +204,7 @@ final class RemoteTests: XCTestCase {
         start("-mode", "dark")
         XCTAssertTrue(app.buttons["Music"].waitForExistence(timeout: 30))
         Thread.sleep(forTimeInterval: 8)
-        press(.down, 3)
+        goToVideo()
         picture("video-card")
         press(.select)
         picture("video-opening", after: 0.3)
