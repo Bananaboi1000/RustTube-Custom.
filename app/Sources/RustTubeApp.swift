@@ -170,6 +170,8 @@ private struct TabPage: View {
         case .history: MineScreen(page: "history", title: "History")
         case .channels: MineScreen(page: "channels", title: "Subscribed channels")
         case .watching: WatchingPage()
+        case .lists: ListsPage()
+        case .habits: HabitsPage()
         case .look: LookPage()
         case .privacy: PrivacyPage()
         case .about: AboutPage()

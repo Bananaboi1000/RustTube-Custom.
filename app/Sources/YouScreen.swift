@@ -21,13 +21,16 @@ struct YouScreen: View {
                 } else {
                     SignInCard()
                 }
-                Rows(title: "Settings") {
-                    row("Watching", "play.rectangle", .watching)
-                    row("Look", "paintpalette", .look)
-                    if let name = door.name { row(name, "puzzlepiece.extension", .extra) }
-                    row("Privacy", "hand.raised", .privacy)
-                    row("Updates", "arrow.down.circle", .updates)
-                    row("About RustTube", "info.circle", .about)
+                Rows(title: "Videos") {
+                    row("Watching", "play.rectangle", .watching, "Playing, captions, language, quality")
+                    row("Lists and Shorts", "rectangle.stack", .lists, "Time mix, folders, hidden words, no spoilers")
+                    if let name = door.name { row(name, "puzzlepiece.extension", .extra, "PiP, SponsorBlock") }
+                }
+                Rows(title: "App") {
+                    row("Look", "paintpalette", .look, "Theme, color, animation")
+                    row("Privacy", "hand.raised", .privacy, "History, and who gets to know what")
+                    row("Updates", "arrow.down.circle", .updates, "Version \(Updates.mine)")
+                    row("About RustTube", "info.circle", .about, "Code, tweak, thanks")
                 }
                 if account.isSignedIn {
                     Button("Sign out") { account.signOut() }.buttonStyle(MaterialButton())
@@ -39,11 +42,11 @@ struct YouScreen: View {
         .background { Ground().ignoresSafeArea() }
     }
 
-    private func row(_ name: String, _ icon: String, _ place: Router.Place) -> some View {
+    private func row(_ name: String, _ icon: String, _ place: Router.Place, _ words: String? = nil) -> some View {
         Button { Router.shared.show(place) } label: {
             HStack(spacing: 16) {
                 Image(systemName: icon).font(.system(size: 19)).foregroundStyle(palette[.primary]).frame(width: 28)
-                Text(name).font(.title2).foregroundStyle(palette[.onSurface])
+                if let words { Explained(name: name, words: words) } else { Text(name).font(.title2).foregroundStyle(palette[.onSurface]) }
                 Spacer()
                 Image(systemName: "chevron.right").font(.system(size: 13, weight: .bold)).foregroundStyle(palette[.outline])
             }
@@ -173,8 +176,6 @@ struct Explained: View {
 struct LookPage: View {
     @State private var theme = ThemeStore.shared
     @State private var hue = 0.5
-    @State private var router = Router.shared
-    @AppStorage("hidesShorts") private var hidesShorts = false
     @Environment(\.palette) private var palette
     @Environment(\.colorScheme) private var scheme
     @Environment(\.isGlass) private var isGlass
@@ -204,14 +205,6 @@ struct LookPage: View {
             }
             Rows(title: "Animation") {
                 segments([(.expressive, "Expressive"), (.calm, "Calm"), (.off, "Off")], $theme.movement)
-            }
-            Rows(title: "Shorts") {
-                Toggle(isOn: $router.hasShorts) { Explained(name: "Shorts tab", words: "Adds Shorts to the dock, to swipe through one after the other.") }
-                    .toggleStyle(MaterialSwitch())
-                    .row(palette)
-                Toggle(isOn: $hidesShorts) { Explained(name: "Hide Shorts", words: "Leaves them out of every list.") }
-                    .toggleStyle(MaterialSwitch())
-                    .row(palette)
             }
         }
     }
@@ -323,6 +316,7 @@ struct PrivacyPage: View {
             }
             Rows(title: "Good to know") {
                 fact("Where you stopped", "Kept on this iPhone for up to 100 videos. With an account and a watch history YouTube knows it, too, so that you can go on in either app. You can turn it off under Watching.")
+                fact("What stays on this iPhone", "Folders, hidden words, channels without spoilers and what is remembered for a channel. Second captions are translated by iOS, and the recap is written on the iPhone itself.")
                 fact("What YouTube still sees", "Your internet address, as every website does, and with an account what you like, subscribe to and watch. Return YouTube Dislike sees your internet address, too.")
             }
         }

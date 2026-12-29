@@ -31,7 +31,8 @@ final class Watching {
             Task { await YouTube.shared.forgetPlayers() }
         }
     }
-    static let voices = ["original", "phone", "en", "fr", "es", "de", "pt", "it", "nl", "pl", "ru", "uk", "tr", "ar", "hi", "id", "ja", "ko", "zh"]
+    static let languages = ["en", "fr", "es", "de", "pt", "it", "nl", "pl", "ru", "uk", "tr", "ar", "hi", "id", "ja", "ko", "zh"]
+    static let voices = ["original", "phone"] + languages
     var usualSpeed: Double { didSet { save(usualSpeed, "usualSpeed") } }
     /// The tallest picture on Wi-Fi and on mobile data, 0 for automatic.
     var wifiHeight: Int { didSet { save(wifiHeight, "wifiHeight") } }
@@ -218,6 +219,7 @@ enum Sleep: Hashable {
 
 struct WatchingPage: View {
     @State private var watching = Watching.shared
+    @State private var features = Features.shared
     @Environment(\.palette) private var palette
 
     var body: some View {
@@ -226,25 +228,44 @@ struct WatchingPage: View {
                 toggle("Autoplay", "The next video starts by itself.", $watching.autoplays)
                 toggle("Go on where you stopped", "Also after watching in YouTube's own app, with your account. Turning it off forgets all places on this iPhone.", $watching.goesOn)
                 toggle("Full screen when you turn the phone", "Also with the iPhone's rotation lock on.", $watching.turnsAlong)
-                toggle("Dislikes", "From Return YouTube Dislike, which gets to know the video.", $watching.showsDislikes)
+                toggle("Skip silence", "Plays faster while nobody talks. Works with videos that have captions.", $features.skipsSilence)
+            }
+            Rows(title: "Speed and quality") {
+                choice("Speed", $watching.usualSpeed, [0.75, 1, 1.25, 1.5, 1.75, 2]) { $0 == 1 ? "Normal" : "\($0.formatted())×" }
+                choice("Quality on Wi-Fi", $watching.wifiHeight, [0, 2160, 1440, 1080, 720, 480, 360], height)
+                choice("Quality on mobile data", $watching.mobileHeight, [0, 1080, 720, 480, 360, 240, 144], height)
+                toggle("Remember for each channel", "A channel keeps the speed and captions you choose while watching it.", features.toggle(.habits))
+                if features.isOn(.habits), !features.habits.isEmpty {
+                    Button { Router.shared.show(.habits) } label: {
+                        HStack {
+                            Text("Remembered channels").font(.title2).foregroundStyle(palette[.onSurface])
+                            Spacer()
+                            Text("\(features.habits.count)").font(.label).foregroundStyle(palette[.primary])
+                            Image(systemName: "chevron.right").font(.system(size: 13, weight: .bold)).foregroundStyle(palette[.outline])
+                        }
+                        .row(palette)
+                    }
+                    .buttonStyle(Soft(scale: 0.985))
+                }
             }
             Rows(title: "Language") {
                 choice("Sound", $watching.voice, Watching.voices) { voice in
                     switch voice {
                     case "original": "Original"
                     case "phone": "Like iPhone"
-                    default: Locale.current.localizedString(forLanguageCode: voice)?.localizedCapitalized ?? voice
+                    default: languageName(voice)
                     }
                 }
+                choice("Second captions", $features.second, [""] + Watching.languages) { $0.isEmpty ? "Off" : languageName($0) }
             }
-            Text("Many videos have dubs made by a computer. Original always plays the language the video was made in. If a video doesn't have the language you choose here, you hear the original.")
+            Text("Many videos have dubs made by a computer. Original always plays the language the video was made in, also when a video doesn't have the language you choose here. Second captions show up below the normal ones once you turn those on in the player. Tap them to hear a sentence again.")
                 .font(.small)
                 .foregroundStyle(palette[.onSurfaceVariant])
                 .padding(.horizontal, 16)
-            Rows(title: "Usual quality and speed") {
-                choice("On Wi-Fi", $watching.wifiHeight, [0, 2160, 1440, 1080, 720, 480, 360], height)
-                choice("On mobile data", $watching.mobileHeight, [0, 1080, 720, 480, 360, 240, 144], height)
-                choice("Speed", $watching.usualSpeed, [0.75, 1, 1.25, 1.5, 1.75, 2]) { $0 == 1 ? "Normal" : "\($0.formatted())×" }
+            Rows(title: "Below the video") {
+                toggle("Search inside videos", "Finds the moment where a word is said.", features.toggle(.find))
+                toggle("Where was I?", Recap.isPossible ? "Offers a short recap when you go on with a video." : "A short recap when you go on with a video. Needs Apple Intelligence, which this iPhone doesn't have or hasn't turned on.", features.toggle(.recap))
+                toggle("Dislikes", "From Return YouTube Dislike, which gets to know the video.", $watching.showsDislikes)
             }
         }
     }

@@ -31,6 +31,8 @@ final class Router {
         case history
         case channels
         case watching
+        case lists
+        case habits
         case look
         case privacy
         case about
@@ -158,12 +160,14 @@ final class HomeStore {
 struct HomeScreen: View {
     @State private var store = HomeStore.shared
     @State private var account = Account.shared
+    @State private var features = Features.shared
+    @State private var hasTime = false
     @Environment(\.palette) private var palette
 
     var body: some View {
         FeedList(
             // Loading from the first moment on, so that the page is never just empty.
-            feed: store.list.feed, isLoading: store.list.problem == nil, problem: store.list.problem,
+            feed: store.list.feed, isLoading: store.list.problem == nil, problem: store.list.problem, filters: true,
             retry: { store.load() }, more: { store.more() }
         ) {
             VStack(alignment: .leading, spacing: 14) {
@@ -197,9 +201,18 @@ struct HomeScreen: View {
                     .paper(palette[.surfaceHigh], in: Capsule(), presses: true)
             }
             .buttonStyle(Soft())
+            if features.isOn(.time) {
+                Button { hasTime = true } label: { Image(systemName: "clock").font(.system(size: 18, weight: .semibold)) }
+                    .buttonStyle(MaterialButton(height: 50, icon: true))
+                    .accessibilityLabel("I have some minutes")
+            }
         }
+        .glassGroup(12)
         .padding(.horizontal, 16)
         .padding(.top, 8)
+        .sheet(isPresented: $hasTime) {
+            TimeSheet().themed().presentationDetents([.fraction(0.7), .large]).presentationDragIndicator(.visible).presentationCornerRadius(32)
+        }
     }
 
     private var chips: some View {
@@ -339,16 +352,48 @@ struct MineScreen: View {
     var title: String
     @State private var list = ListModel()
     @State private var account = Account.shared
+    @State private var features = Features.shared
+    @State private var folder: UUID?
+    /// How often it looked further for a folder without finding enough.
+    @State private var looked = 0
     @Environment(\.palette) private var palette
+
+    private var hasFolders: Bool { page == "subscriptions" && account.isSignedIn && features.isOn(.folders) }
+    private var chosen: Features.Folder? { hasFolders ? features.folders.first { $0.id == folder } : nil }
+
+    private var feed: Feed {
+        guard let chosen else { return list.feed }
+        var feed = list.feed
+        feed.blocks = feed.blocks.compactMap { block in
+            var block = block
+            block.items.removeAll { !chosen.has($0) }
+            return block.items.isEmpty ? nil : block
+        }
+        return feed
+    }
+
+    /// Channels of a folder can be rare in the list, so it reads on until there are some.
+    private func lookFurther() {
+        guard chosen != nil, looked < 12, list.feed.more != nil, feed.blocks.flatMap(\.items).count < 8 else { return }
+        looked += 1
+        list.more(kind: "minemore", account: true)
+    }
+
+    private var problem: String? {
+        guard account.isSignedIn else { return nil }
+        if let problem = list.problem { return problem }
+        return chosen != nil && !list.feed.isEmpty && feed.isEmpty && (list.feed.more == nil || looked >= 12) ? "No new videos in this folder." : nil
+    }
 
     var body: some View {
         FeedList(
-            feed: list.feed, isLoading: list.isLoading, problem: account.isSignedIn ? list.problem : nil,
+            feed: feed, isLoading: list.isLoading || chosen != nil, problem: problem, filters: page == "subscriptions",
             retry: { load() }, more: { list.more(kind: "minemore", account: true) }
         ) {
             VStack(alignment: .leading, spacing: 16) {
                 Text(title).font(.headline1).foregroundStyle(palette[.onSurface]).accessibilityAddTraits(.isHeader)
                 if !account.isSignedIn { SignInCard() }
+                if hasFolders { FolderChips(chosen: $folder).padding(.horizontal, -16) }
             }
             .padding(.horizontal, 16)
             .padding(.top, 12)
@@ -357,6 +402,11 @@ struct MineScreen: View {
             load(keeps: true)
             await list.wait()
         }
+        .onChange(of: folder) {
+            looked = 0
+            lookFurther()
+        }
+        .onChange(of: list.feed) { lookFurther() }
         .task(id: account.isSignedIn) { if account.isSignedIn, list.feed.isEmpty { load() } else if !account.isSignedIn { list.feed = Feed() } }
     }
 
@@ -371,6 +421,7 @@ struct ChannelScreen: View {
     @State private var account = Account.shared
     /// Nothing until YouTube has told.
     @State private var isSubscribed: Bool?
+    @State private var features = Features.shared
     @Environment(\.palette) private var palette
 
     var body: some View {
@@ -394,6 +445,14 @@ struct ChannelScreen: View {
                         .disabled(isSubscribed == nil)
                         .animation(Motion.spatialFast, value: isOn)
                         .sensoryFeedback(.success, trigger: isOn)
+                }
+                if features.isOn(.spoilers) {
+                    let isSecret = features.isSecret(channel)
+                    Button { withAnimation(Motion.spatial) { features.setSecret(channel, !isSecret) } } label: {
+                        Label("No spoilers", systemImage: isSecret ? "eye.slash.fill" : "eye.slash")
+                    }
+                    .buttonStyle(MaterialButton(height: 36, isOn: isSecret))
+                    .accessibilityAddTraits(isSecret ? .isSelected : [])
                 }
             }
             .frame(maxWidth: .infinity)

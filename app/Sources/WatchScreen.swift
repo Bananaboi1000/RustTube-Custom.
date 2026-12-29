@@ -197,7 +197,7 @@ private struct SmallControls: View {
     var body: some View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(model.item?.title ?? "").font(.label).foregroundStyle(palette[.onSurface])
+                Text(model.item.map(Features.shared.title) ?? "").font(.label).foregroundStyle(palette[.onSurface])
                 Text(model.item?.channel?.name ?? "").font(.small).foregroundStyle(palette[.onSurfaceVariant])
             }
             .lineLimit(1)
@@ -251,23 +251,30 @@ private struct CaptionLine: View {
     @State private var model = PlayerModel.shared
 
     var body: some View {
-        if let words = model.line {
-            Text(words)
-                .font(.google(isWide ? 20 : 15, .medium))
-                .multilineTextAlignment(.center)
-                .foregroundStyle(.white)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-                .background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .padding(.horizontal, 40)
-                .frame(maxHeight: .infinity, alignment: .bottom)
-                .padding(.bottom, isRaised ? 70 : 12)
-                .allowsHitTesting(false)
+        let (first, second) = (model.line, model.secondLine)
+        if let start = (first ?? second)?.start {
+            let hasTwo = !Features.shared.second.isEmpty
+            VStack(spacing: 3) {
+                if let first { Text(first.words).font(.google(isWide ? 20 : 15, .medium)) }
+                if let second { Text(second.words).font(.google(isWide ? 17 : 13, .medium)).foregroundStyle(.white.opacity(0.75)) }
+            }
+            .multilineTextAlignment(.center)
+            .foregroundStyle(.white)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            // Whoever learns a language wants to hear it again.
+            .onTapGesture { model.seek(to: start) }
+            .allowsHitTesting(hasTwo)
+            .accessibilityHint(hasTwo ? "Plays it again" : "")
+            .padding(.horizontal, 40)
+            .frame(maxHeight: .infinity, alignment: .bottom)
+            .padding(.bottom, isRaised ? 70 : 12)
         }
     }
 }
 
-private func clock(_ seconds: Double) -> String {
+func clock(_ seconds: Double) -> String {
     let all = Int(max(seconds, 0))
     let (hours, minutes, rest) = (all / 3600, all / 60 % 60, all % 60)
     return hours > 0 ? String(format: "%d:%02d:%02d", hours, minutes, rest) : String(format: "%d:%02d", minutes, rest)
@@ -282,6 +289,8 @@ private struct Timeline: View {
     @State private var model = PlayerModel.shared
     @State private var door = Door.shared
 
+    private var isSecret: Bool { Features.shared.isSecret(model.item) }
+
     private var gaps: [Double] {
         guard model.length > 0, let chapters = model.page?.chapters else { return [] }
         return chapters.dropFirst().map { $0.start / model.length }
@@ -295,10 +304,10 @@ private struct Timeline: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text(model.isLive ? "Live" : "\(clock(dragged.map { $0 * model.length } ?? model.seconds)) / \(clock(model.length))")
+                Text(model.isLive ? "Live" : clock(dragged.map { $0 * model.length } ?? model.seconds) + (isSecret ? "" : " / " + clock(model.length)))
                     .font(.small.monospacedDigit())
                     .padding(.leading, 10)
-                if let chapter = model.chapter { Text("· " + chapter.title).font(.small).lineLimit(1) }
+                if let chapter = model.chapter, !isSecret { Text("· " + chapter.title).font(.small).lineLimit(1) }
                 Spacer()
                 Button {
                     Turning.to(isWide ? .portrait : .landscapeRight)
@@ -311,7 +320,8 @@ private struct Timeline: View {
                 .buttonStyle(Soft(scale: 0.82))
                 .accessibilityLabel("Full screen")
             }
-            if !model.isLive {
+            // How far the bar is would tell how a match ends.
+            if !model.isLive, !isSecret {
                 WavyBar(
                     value: model.length > 0 ? min(model.seconds / model.length, 1) : 0,
                     // No waves nobody sees
@@ -339,6 +349,7 @@ private struct Controls: View {
     var minimize: () -> Void
     @State private var model = PlayerModel.shared
     @State private var door = Door.shared
+    @State private var features = Features.shared
     @State private var isShown = true
     @State private var hiding: Task<Void, Never>?
     @State private var dragged: Double?
@@ -401,6 +412,7 @@ private struct Controls: View {
             if model.isWaiting, model.problem == nil { Loader(size: 60).allowsHitTesting(false) }
             if let jump { ring(jump) }
             CaptionLine(isWide: isWide, isRaised: isVisible)
+            if model.isQuiet, !model.isHeld { pill("Silence", "hare.fill").frame(maxHeight: .infinity, alignment: .top).padding(.top, 14) }
             if model.isHeld { pill("2×", "forward.fill").frame(maxHeight: .infinity, alignment: .top).padding(.top, 14) }
             if let level { pill("\(Int(level.value * 100)) %", level.icon) }
             if let next = model.upNext { UpNext(item: next) } else if let answer = door.answer { show(answer) }
@@ -410,6 +422,7 @@ private struct Controls: View {
             hiding?.cancel()
             model.hold(false)
         }
+        .modifier(Translating())
         .onChange(of: isHolding) { model.hold(isHolding) }
         .onChange(of: model.isPlaying) { hideLater() }
     }
@@ -539,7 +552,7 @@ private struct Controls: View {
     private var top: some View {
         HStack(spacing: 0) {
             round("chevron.down", "Make small", action: minimize)
-            if isWide { Text(model.item?.title ?? "").font(.title2).lineLimit(1) }
+            if isWide { Text(model.item.map(features.title) ?? "").font(.title2).lineLimit(1) }
             Spacer()
             ForEach(door.buttons) { extra in round(extra.icon, extra.name, action: extra.action) }
             Menu {
@@ -548,7 +561,7 @@ private struct Controls: View {
                     ForEach(model.heights, id: \.self) { Text("\($0)p").tag(Int?.some($0)) }
                 }
                 .pickerStyle(.menu)
-                Picker("Speed", selection: $model.speed) {
+                Picker("Speed", selection: Binding(get: { model.speed }, set: { model.choose(speed: $0) })) {
                     ForEach([0.5, 0.75, 1, 1.25, 1.5, 1.75, 2], id: \.self) { (speed: Float) in
                         Text(speed == 1 ? "Normal" : "\(speed.formatted())×").tag(speed)
                     }
@@ -568,6 +581,14 @@ private struct Controls: View {
                         ForEach(model.captions, id: \.self) { Text($0.name).tag(Caption?.some($0)) }
                     }
                     .pickerStyle(.menu)
+                    if model.caption != nil {
+                        Picker("Second captions", selection: $features.second) {
+                            Text("Off").tag("")
+                            ForEach(Watching.languages, id: \.self) { Text(languageName($0)).tag($0) }
+                        }
+                        .pickerStyle(.menu)
+                    }
+                    Toggle("Skip silence", systemImage: "hare", isOn: $features.skipsSilence)
                 }
                 Picker("Sleep timer", selection: Binding(get: { model.sleep }, set: { model.set($0) })) {
                     ForEach(Sleep.all, id: \.self) { Text($0.name).tag($0) }
@@ -626,7 +647,7 @@ private struct UpNext: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            Text("Next: \(item.title)").font(.title2).lineLimit(2).multilineTextAlignment(.center)
+            Text("Next: \(Features.shared.title(of: item))").font(.title2).lineLimit(2).multilineTextAlignment(.center)
             Capsule().fill(.white.opacity(0.25)).frame(width: 180, height: 4)
                 .overlay(alignment: .leading) { Capsule().fill(palette[.primary]).frame(width: isFull ? 180 : 0) }
             HStack(spacing: 10) {
@@ -678,24 +699,36 @@ private struct PlayButton: View {
 
 private struct WatchPage: View {
     @State private var model = PlayerModel.shared
+    @State private var features = Features.shared
     @State private var isUnfolded = false
     @Environment(\.palette) private var palette
+
+    private var isSecret: Bool { features.isSecret(model.item) }
 
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 14) {
-                Text(model.page?.title ?? model.item?.title ?? "")
+                Text(isSecret ? "Title hidden, no spoilers" : model.page?.title ?? model.item?.title ?? "")
                     .font(.title1)
                     .foregroundStyle(palette[.onSurface])
                     .padding(.top, 16)
                     .accessibilityAddTraits(.isHeader)
                 if let channel = model.item?.channel { ChannelLine(channel: channel, subscribers: model.page?.subscribers) }
                 Actions()
-                about
-                if let video = model.item?.id, let token = model.page?.comments { CommentsCard(video: video, token: token) }
-                Coming()
+                if isSecret {
+                    Button { if let item = model.item { withAnimation(Motion.spatial) { features.reveal(item) } } } label: {
+                        Label("Show title, length and comments", systemImage: "eye")
+                    }
+                    .buttonStyle(MaterialButton())
+                } else {
+                    if features.isOn(.recap), model.resumed != nil, !model.captions.isEmpty, Recap.isPossible { RecapCard().id(model.item?.id) }
+                    about
+                    if let video = model.item?.id, let token = model.page?.comments { CommentsCard(video: video, token: token) }
+                    if features.isOn(.find), !model.captions.isEmpty { TalkCard() }
+                }
+                Coming(isSecret: isSecret)
                 if let page = model.page {
-                    ForEach(page.next.blocks.flatMap(\.items)) { item in SmallCard(item: item) }
+                    ForEach(page.next.blocks.flatMap(\.items).filter { !features.hides($0) }) { item in SmallCard(item: item) }
                 } else if let problem = model.pageProblem {
                     Text(problem).font(.words).foregroundStyle(palette[.onSurfaceVariant])
                 } else {
@@ -734,11 +767,12 @@ private struct WatchPage: View {
 
 /// Chapters to jump to, and what waits in the queue.
 private struct Coming: View {
+    var isSecret: Bool
     @State private var model = PlayerModel.shared
     @Environment(\.palette) private var palette
 
     var body: some View {
-        if let chapters = model.page?.chapters, !chapters.isEmpty {
+        if !isSecret, let chapters = model.page?.chapters, !chapters.isEmpty {
             ScrollView(.horizontal) {
                 HStack(spacing: 8) {
                     ForEach(chapters, id: \.self) { chapter in
@@ -751,7 +785,7 @@ private struct Coming: View {
         }
         if !model.queue.isEmpty {
             HStack {
-                Text("Queue").font(.title1).foregroundStyle(palette[.onSurface])
+                Text(model.endsWithQueue ? "Your mix" : "Queue").font(.title1).foregroundStyle(palette[.onSurface])
                 Spacer()
                 Button("Clear") { withAnimation(Motion.spatial) { model.queue = [] } }.buttonStyle(MaterialButton(height: 36))
             }

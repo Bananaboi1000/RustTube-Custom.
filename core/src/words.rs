@@ -1,12 +1,14 @@
 //! Captions and chapters.
 
 use crate::json::Json;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Line {
     pub start: f64,
     pub end: f64,
+    /// When the last word is over. The line often stays longer than that.
+    pub spoken: f64,
     pub words: String,
 }
 
@@ -24,9 +26,20 @@ pub fn captions(reply: &Json) -> Vec<Line> {
                 .filter_map(|s| s.text_at("utf8"))
                 .collect();
             let words = words.trim().to_owned();
+            // Only captions written by a computer say when each word begins.
+            let last = event
+                .list_at("segs")
+                .iter()
+                .filter_map(|s| Some((s.at("tOffsetMs")?.number()?, s.text_at("utf8")?)))
+                .next_back();
+            let spoken = last.map_or(start + length, |(offset, word)| {
+                let takes = 0.25 + 0.06 * word.trim().chars().count() as f64;
+                (start + offset / 1000.0 + takes).min(start + length)
+            });
             (!words.is_empty() && length > 0.0).then_some(Line {
                 start,
                 end: start + length,
+                spoken,
                 words,
             })
         })
@@ -35,9 +48,33 @@ pub fn captions(reply: &Json) -> Vec<Line> {
     for i in 1..lines.len() {
         let next = lines[i].start;
         lines[i - 1].end = lines[i - 1].end.min(next);
+        lines[i - 1].spoken = lines[i - 1].spoken.min(next);
     }
     lines.retain(|l| l.end > l.start);
     lines
+}
+
+/// A stretch where nobody talks, in seconds.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Pause {
+    pub start: f64,
+    pub end: f64,
+}
+
+/// Shorter ones belong to normal talking, longer ones are there to be watched.
+const SHORTEST: f64 = 1.1;
+const LONGEST: f64 = 9.0;
+
+/// The pauses between the lines, with a little air on both sides.
+pub fn pauses(lines: &[Line]) -> Vec<Pause> {
+    lines
+        .windows(2)
+        .filter(|pair| (SHORTEST..=LONGEST).contains(&(pair[1].start - pair[0].spoken)))
+        .map(|pair| Pause {
+            start: pair[0].spoken + 0.2,
+            end: pair[1].start - 0.25,
+        })
+        .collect()
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -98,6 +135,22 @@ mod tests {
             .map(|l| (l.start, l.end, l.words.as_str()))
             .collect();
         assert_eq!(told, [(1.0, 4.0, "Hello you"), (4.0, 6.0, "and you")]);
+    }
+
+    #[test]
+    fn pauses_are_found_between_single_words() {
+        // The first line stays until the second one, but its last word ends long before.
+        let reply = br#"{"events":[
+            {"tStartMs":1000,"dDurationMs":7000,"segs":[{"utf8":"We're"},{"utf8":" here","tOffsetMs":500}]},
+            {"tStartMs":5000,"dDurationMs":2000,"segs":[{"utf8":"now"},{"utf8":" really","tOffsetMs":1400}]},
+            {"tStartMs":7100,"dDurationMs":1000,"segs":[{"utf8":"[Music]"}]},
+            {"tStartMs":40000,"dDurationMs":1000,"segs":[{"utf8":"later"}]}
+        ]}"#;
+        let lines = captions(&read(reply).unwrap());
+        let pauses = pauses(&lines);
+        assert_eq!(pauses.len(), 1, "{pauses:?}");
+        assert!((pauses[0].start - 2.19).abs() < 0.01, "{pauses:?}");
+        assert!((pauses[0].end - 4.75).abs() < 0.01, "{pauses:?}");
     }
 
     fn page(chapters: &[(&str, u64)]) -> String {

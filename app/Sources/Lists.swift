@@ -27,7 +27,7 @@ private struct Length: View {
     @Environment(\.palette) private var palette
 
     var body: some View {
-        if let words = item.live ? "Live" : item.length {
+        if let words = item.live ? "Live" : item.length, item.live || !Features.shared.isSecret(item) {
             Text(words)
                 .font(.google(12, .semibold, like: .caption).monospacedDigit())
                 .foregroundStyle(item.live ? palette[.onPrimary] : .white)
@@ -50,13 +50,14 @@ struct LargeCard: View {
             VStack(alignment: .leading, spacing: 12) {
                 Picture(address: item.thumbnail, width: width)
                     .aspectRatio(16 / 9, contentMode: .fit)
+                    .hidden(from: item)
                     .overlay(alignment: .bottomTrailing) { Length(item: item) }
                     .overlay(alignment: .bottom) { Progress(video: item.id) }
                     .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
                 HStack(alignment: .top, spacing: 12) {
                     Avatar(channel: item.channel)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(item.title).font(.title2).foregroundStyle(palette[.onSurface]).lineLimit(2)
+                        Text(Features.shared.title(of: item)).font(.title2).foregroundStyle(palette[.onSurface]).lineLimit(2)
                         Text([item.channel?.name, item.details].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
                             .font(.small)
                             .foregroundStyle(palette[.onSurfaceVariant])
@@ -87,12 +88,13 @@ struct SmallCard: View {
                 } else {
                     Picture(address: item.thumbnail, width: 156)
                         .frame(width: 156, height: 88)
+                        .hidden(from: item)
                         .overlay(alignment: .bottomTrailing) { Length(item: item) }
                         .overlay(alignment: .bottom) { Progress(video: item.id) }
                         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(item.title).font(.google(15, .semibold)).foregroundStyle(palette[.onSurface]).lineLimit(2)
+                    Text(Features.shared.title(of: item)).font(.google(15, .semibold)).foregroundStyle(palette[.onSurface]).lineLimit(2)
                     if item.kind != .channel, let name = item.channel?.name {
                         Text(name).font(.small).foregroundStyle(palette[.onSurfaceVariant]).lineLimit(1)
                     }
@@ -120,12 +122,13 @@ private struct ShortCard: View {
         Button { open(item) } label: {
             Picture(address: item.thumbnail, width: 150)
                 .frame(width: 150, height: 252)
+                .hidden(from: item)
                 .overlay {
                     LinearGradient(colors: [.clear, .black.opacity(0.75)], startPoint: .center, endPoint: .bottom)
                 }
                 .overlay(alignment: .bottomLeading) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(item.title).font(.google(14, .semibold)).lineLimit(2)
+                        Text(Features.shared.title(of: item)).font(.google(14, .semibold)).lineLimit(2)
                         if let views = item.views { Text(views).font(.google(12, like: .caption)).opacity(0.85) }
                     }
                     .foregroundStyle(.white)
@@ -198,6 +201,12 @@ private struct ToQueue: ViewModifier {
                 Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") { PlayerModel.shared.add(item, first: true) }
                 Button("Add to queue", systemImage: "text.badge.plus") { PlayerModel.shared.add(item, first: false) }
                 if let url = URL(string: "https://youtu.be/\(item.id)") { ShareLink(item: url) }
+                if let channel = item.channel, Features.shared.isOn(.spoilers) {
+                    let isSecret = Features.shared.isSecret(channel)
+                    Button(isSecret ? "Show titles of \(channel.name)" : "No spoilers from \(channel.name)", systemImage: isSecret ? "eye" : "eye.slash") {
+                        withAnimation(Motion.spatial) { Features.shared.setSecret(channel, !isSecret) }
+                    }
+                }
             }
         } else {
             content
@@ -210,7 +219,8 @@ struct FeedList<Top: View>: View {
     var feed: Feed
     var isLoading: Bool
     var problem: String?
-    var showsShorts = true
+    /// Leaves out videos with the words someone hides.
+    var filters = false
     var retry: () -> Void
     var more: () -> Void
     @ViewBuilder var top: Top
@@ -256,10 +266,11 @@ struct FeedList<Top: View>: View {
     }
 
     private var blocks: [Block] {
-        guard hidesShorts else { return feed.blocks }
+        let features = Features.shared
+        guard hidesShorts || filters && !features.words.isEmpty else { return feed.blocks }
         return feed.blocks.compactMap { block in
             var block = block
-            block.items.removeAll { $0.kind == .short }
+            block.items.removeAll { hidesShorts && $0.kind == .short || filters && features.hides($0) }
             return block.items.isEmpty ? nil : block
         }
     }
