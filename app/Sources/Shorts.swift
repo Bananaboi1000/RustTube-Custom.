@@ -257,7 +257,7 @@ struct ShortsScreen: View {
                 if model.items.isEmpty {
                     Waiting(problem: model.problem) { model.more() }.frame(width: area.size.width, height: area.size.height)
                 } else {
-                    Pager(items: model.items, current: $current, height: area.size.height) { item in
+                    Pager(items: model.items, current: $current, height: area.size.height, isShown: isShown) { item in
                         ShortPage(item: item, isShown: isShown, width: area.size.width, room: room)
                             .frame(width: area.size.width, height: area.size.height)
                             .clipped()
@@ -292,7 +292,8 @@ struct ShortsScreen: View {
             guard model.item != nil else { return model.open(wanted) }
             Task {
                 try? await Task.sleep(for: .milliseconds(140))
-                if wanted == current, isShown { model.open(wanted) }
+                // Also when another tab came in between, or coming back would show the one before.
+                if wanted == current { model.open(wanted) }
             }
         }
         .onChange(of: account.isSignedIn) { model.startAnew() }
@@ -307,6 +308,7 @@ private struct Pager<Page: View>: View {
     var items: [Item]
     @Binding var current: String?
     var height: CGFloat
+    var isShown: Bool
     @ViewBuilder var page: (Item) -> Page
     @State private var drag: CGFloat = 0
     /// Goes back by itself, also when iOS takes the finger away.
@@ -328,6 +330,8 @@ private struct Pager<Page: View>: View {
         .contentShape(Rectangle())
         .highPriorityGesture(pull)
         .onChange(of: isDragging) { if !isDragging, drag != 0 { go(0) } }
+        // Another tab in the middle of a swipe: nobody sees it, so it is back in its place at once.
+        .onChange(of: isShown) { drag = 0 }
         .accessibilityScrollAction { edge in go(edge == .top ? -1 : 1) }
     }
 
@@ -335,7 +339,7 @@ private struct Pager<Page: View>: View {
         DragGesture(minimumDistance: 10, coordinateSpace: .global)
             .updating($isDragging) { _, isDragging, _ in isDragging = true }
             .onChanged { touch in
-                guard abs(touch.translation.height) > abs(touch.translation.width) || drag != 0 else { return }
+                guard isShown, abs(touch.translation.height) > abs(touch.translation.width) || drag != 0 else { return }
                 Smooth.shared.keep()
                 let isEdge = touch.translation.height > 0 ? place == 0 : place >= items.count - 1
                 // The animation goes on with the speed of the finger.
