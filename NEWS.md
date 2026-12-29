@@ -13,6 +13,7 @@ The button "Publish" on GitHub shows the part of the current version.
 - The swipes for brightness and volume can be turned off
 - More room on unfolded iPhones and iPads
 - French and Chinese
+- Works on iPhones set to China or Iran: YouTube refused every list there
 
 ## 0.3.3
 
