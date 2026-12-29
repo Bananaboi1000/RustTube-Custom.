@@ -111,9 +111,10 @@ struct Avatar: View {
     @Environment(\.palette) private var palette
 
     var body: some View {
+        let picture = channel?.avatar ?? Subscribed.shared.picture(of: channel)
         Group {
-            if channel?.avatar != nil {
-                Picture(address: channel?.avatar, width: size)
+            if let picture {
+                Picture(address: picture, width: size)
             } else {
                 Text(channel?.name.first.map { String($0).uppercased() } ?? "")
                     .font(.google(size * 0.42, .semibold))

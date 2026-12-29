@@ -120,6 +120,7 @@ final class Account {
         Keychain.delete()
         HomeStore.forgetSaved()
         Places.shared.forgetAccount()
+        Subscribed.shared.clear()
         Task { await Pictures.shared.forget() }
         round += 1
         withAnimation(Motion.spatial) { state = .signedOut }

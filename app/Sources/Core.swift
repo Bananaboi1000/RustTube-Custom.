@@ -84,8 +84,21 @@ struct Block: Codable, Hashable, Sendable {
 struct Feed: Codable, Hashable, Sendable {
     var blocks: [Block] = []
     var more: String?
+    /// What a page says about itself: "@TED", "28.1M subscribers", "5.9K videos".
+    var about: [String]?
 
     var isEmpty: Bool { blocks.isEmpty }
+
+    /// On a channel's own page YouTube leaves the channel out.
+    func named(_ channel: Channel) -> Feed {
+        var feed = self
+        for block in feed.blocks.indices {
+            for item in feed.blocks[block].items.indices where feed.blocks[block].items[item].kind != .channel {
+                feed.blocks[block].items[item].channel = channel
+            }
+        }
+        return feed
+    }
 
     /// Adds the next part and leaves out what is already there. Two cards with
     /// the same id would confuse the list.

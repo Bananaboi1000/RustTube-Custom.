@@ -31,6 +31,8 @@ final class PlayerModel: NSObject {
     private(set) var isLive = false
     /// The large player is open, not the small one at the bottom.
     var isOpen = false
+    /// On a large screen the video only fills it when someone wants that.
+    var fillsScreen = false
 
     /// The tallest picture that may be loaded. Nothing lets the phone choose.
     private(set) var limit: Int?
@@ -943,11 +945,11 @@ final class PlayerModel: NSObject {
     /// Kept instead of worked out: what shows it is only made again when it changes.
     private(set) var chapter: Chapter?
 
-    /// Twice as fast while a finger rests on the video.
+    /// Faster while a finger rests on the video.
     func hold(_ isHeld: Bool) {
         guard isHeld != self.isHeld, isPlaying || !isHeld else { return }
         withAnimation(Motion.spatialFast) { self.isHeld = isHeld }
-        if isPlaying { player.rate = isHeld ? 2 : speed }
+        if isPlaying { player.rate = isHeld ? Float(Watching.shared.holdSpeed) : speed }
         updateLockScreen()
     }
 

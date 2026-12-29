@@ -30,6 +30,7 @@ final class Router {
         case playlist(Item)
         case history
         case channels
+        case playlists
         case watching
         case lists
         case habits
@@ -54,6 +55,8 @@ final class Router {
             showDock()
         }
     }
+    /// Grows when someone taps the tab they are on already: its list goes to the top.
+    private(set) var tops: [Tab: Int] = [:]
     /// Where the scrolling turned around last.
     @ObservationIgnored private var turn = 0.0
     @ObservationIgnored private var goesDown = false
@@ -97,7 +100,9 @@ final class Router {
     /// A second tap on a tab goes back to its start.
     func open(_ tab: Tab) {
         Smooth.shared.keep()
-        if self.tab == tab { paths[tab] = [] } else { self.tab = tab }
+        guard self.tab == tab else { return self.tab = tab }
+        showDock()
+        if paths[tab]?.isEmpty ?? true { tops[tab, default: 0] += 1 } else { paths[tab] = [] }
     }
 }
 
@@ -307,8 +312,12 @@ struct MineScreen: View {
     @State private var folder: UUID?
     /// How often it looked further for a folder without finding enough.
     @State private var looked = 0
+    /// Someone wants to see only this channel.
+    @State private var channel: Channel?
+    @State private var single = ListModel()
     @Environment(\.palette) private var palette
 
+    private var hasChannels: Bool { page == "subscriptions" && account.isSignedIn }
     private var hasFolders: Bool { page == "subscriptions" && account.isSignedIn && features.isOn(.folders) }
     private var chosen: Features.Folder? { hasFolders ? features.folders.first { $0.id == folder } : nil }
 
@@ -339,13 +348,24 @@ struct MineScreen: View {
 
     var body: some View {
         FeedList(
-            feed: feed, isLoading: list.isLoading || chosen != nil, problem: problem, filters: page == "subscriptions", hasStopped: list.hasStopped,
-            retry: { load() }, more: { list.more(kind: "minemore", account: true) }
+            feed: channel == nil ? feed : single.feed,
+            isLoading: channel == nil ? list.isLoading || chosen != nil : single.isLoading,
+            problem: channel == nil ? problem : single.problem,
+            filters: page == "subscriptions",
+            hasStopped: channel == nil ? list.hasStopped : single.hasStopped,
+            retry: { if let channel { open(channel) } else { load() } },
+            more: { if let channel { single.more(kind: "browsemore") { $0.named(channel) } } else { list.more(kind: "minemore", account: true) } }
         ) {
             VStack(alignment: .leading, spacing: 16) {
                 Text(title).font(.headline1).foregroundStyle(palette[.onSurface]).accessibilityAddTraits(.isHeader)
                 if !account.isSignedIn { SignInCard() }
-                if hasFolders { FolderChips(chosen: $folder).padding(.horizontal, -16) }
+                if hasChannels { ChannelRow(chosen: $channel).padding(.horizontal, -16) }
+                if let channel {
+                    Button { Router.shared.show(.channel(channel)) } label: { Label("Go to \(channel.name)", systemImage: "person.crop.circle") }
+                        .buttonStyle(MaterialButton(height: 36))
+                } else if hasFolders {
+                    FolderChips(chosen: $folder).padding(.horizontal, -16)
+                }
             }
             .padding(.horizontal, 16)
             .padding(.top, 12)
@@ -359,12 +379,66 @@ struct MineScreen: View {
             lookFurther()
         }
         .onChange(of: list.feed.more) { lookFurther() }
+        .onChange(of: channel) { if let channel { open(channel) } else { single.clear() } }
+        .onChange(of: account.isSignedIn) { channel = nil }
         .task(id: account.isSignedIn) { if account.isSignedIn, list.feed.isEmpty { load() } else if !account.isSignedIn { list.feed = Feed() } }
     }
 
     private func load(keeps: Bool = false) {
         looked = 0
-        list.load(keeps: keeps) { [page] in try await YouTube.shared.mine(page, key: Account.shared.key()) }
+        list.load(keeps: keeps) { [page] in
+            let key = try await Account.shared.key()
+            return page == "playlists" ? try await YouTube.shared.playlists(key: key) : try await YouTube.shared.mine(page, key: key)
+        }
+    }
+
+    private func open(_ channel: Channel) {
+        guard let id = channel.id else { return }
+        single.load { try await YouTube.shared.channel(id).named(channel) }
+    }
+}
+
+/// The channels someone subscribed to. A tap shows only the videos of that one, a second
+/// tap all of them again.
+private struct ChannelRow: View {
+    @Binding var chosen: Channel?
+    @State private var subscribed = Subscribed.shared
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        // The task needs something to belong to, also before there are channels.
+        VStack(spacing: 0) {
+            if !subscribed.channels.isEmpty {
+                ScrollView(.horizontal) {
+                    LazyHStack(alignment: .top, spacing: 14) { ForEach(subscribed.channels, id: \.self) { button($0) } }.padding(.horizontal, 16)
+                }
+                .scrollIndicators(.hidden)
+                .frame(height: 92)
+                .transition(.opacity)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .task { subscribed.load() }
+    }
+
+    private func button(_ channel: Channel) -> some View {
+        let isOn = channel == chosen
+        return Button { withAnimation(Motion.spatialFast) { chosen = isOn ? nil : channel } } label: {
+            VStack(spacing: 6) {
+                Avatar(channel: channel, size: 56)
+                    .padding(4)
+                    .overlay { Circle().strokeBorder(palette[.primary], lineWidth: 3).opacity(isOn ? 1 : 0) }
+                    .opacity(chosen == nil || isOn ? 1 : 0.5)
+                Text(channel.name)
+                    .font(.google(12, isOn ? .semibold : .regular, like: .caption))
+                    .foregroundStyle(palette[isOn ? .primary : .onSurfaceVariant])
+                    .lineLimit(1)
+            }
+            .frame(width: 68)
+        }
+        .buttonStyle(Soft(scale: 0.92))
+        .accessibilityLabel(channel.name)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
 
@@ -380,7 +454,7 @@ struct ChannelScreen: View {
     var body: some View {
         FeedList(
             feed: list.feed, isLoading: list.isLoading, problem: list.problem, hasStopped: list.hasStopped,
-            retry: { load() }, more: { list.more(kind: "browsemore", change: named) }
+            retry: { load() }, more: { list.more(kind: "browsemore") { [channel] in $0.named(channel) } }
         ) {
             VStack(spacing: 12) {
                 Avatar(channel: channel, size: 96)
@@ -389,6 +463,9 @@ struct ChannelScreen: View {
                     if channel.verified { Image(systemName: "checkmark.seal.fill").foregroundStyle(palette[.primary]) }
                 }
                 .foregroundStyle(palette[.onSurface])
+                if let about = list.feed.about, !about.isEmpty {
+                    Text(about.joined(separator: " · ")).font(.words).foregroundStyle(palette[.onSurfaceVariant]).multilineTextAlignment(.center)
+                }
                 if account.isSignedIn, channel.id != nil {
                     let isOn = isSubscribed ?? false
                     Button { subscribe(!isOn) } label: { Label(isOn ? "Subscribed" : "Subscribe", systemImage: isOn ? "checkmark" : "plus") }
@@ -438,21 +515,7 @@ struct ChannelScreen: View {
 
     private func load() {
         guard let id = channel.id else { return }
-        let named = named
-        list.load { named(try await YouTube.shared.channel(id)) }
-    }
-
-    /// On a channel's own page YouTube leaves the channel out.
-    private var named: (Feed) -> Feed {
-        { [channel] feed in
-            var feed = feed
-            for block in feed.blocks.indices {
-                for item in feed.blocks[block].items.indices where feed.blocks[block].items[item].kind != .channel {
-                    feed.blocks[block].items[item].channel = channel
-                }
-            }
-            return feed
-        }
+        list.load { [channel] in try await YouTube.shared.channel(id).named(channel) }
     }
 }
 
@@ -464,11 +527,11 @@ struct PlaylistScreen: View {
     var body: some View {
         FeedList(
             feed: list.feed, isLoading: list.isLoading, problem: list.problem, hasStopped: list.hasStopped,
-            retry: { load() }, more: { list.more(kind: "browsemore") }
+            retry: { load() }, more: { list.morePlaylist() }
         ) {
             VStack(alignment: .leading, spacing: 6) {
                 Text(Features.shared.title(of: item)).font(.headline1).foregroundStyle(palette[.onSurface])
-                Text([item.channel?.name, Features.shared.isSecret(item) ? nil : item.length].compactMap { $0 }.joined(separator: " · "))
+                Text(([item.channel?.name, Features.shared.isSecret(item) ? nil : item.length].compactMap { $0 } + (list.feed.about ?? [])).joined(separator: " · "))
                     .font(.words)
                     .foregroundStyle(palette[.onSurfaceVariant])
             }
@@ -477,5 +540,5 @@ struct PlaylistScreen: View {
         .task { if list.feed.isEmpty { load() } }
     }
 
-    private func load() { list.load { [id = item.id] in try await YouTube.shared.playlist(id) } }
+    private func load() { list.load(playlist: item.id) }
 }

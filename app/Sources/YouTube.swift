@@ -224,6 +224,21 @@ actor YouTube {
 
     func mine(_ page: String, key: String) async throws -> Feed { try await feed(Ask(ask: "mine", page: page, key: key)) }
 
+    /// The person's own playlists and the ones they saved.
+    func playlists(key: String) async throws -> Feed {
+        var feed = try await mine("playlists", key: key)
+        if feed.isEmpty { feed = try await mine("library", key: key) }
+        feed.blocks = feed.blocks.compactMap { block in
+            var block = block
+            block.items.removeAll { $0.kind != .playlist }
+            return block.items.isEmpty ? nil : block
+        }
+        return feed
+    }
+
+    /// A playlist only the person can see, like "Watch later".
+    func ownPlaylist(_ id: String, key: String) async throws -> Feed { try await feed(Ask(ask: "minelist", id: id, key: key)) }
+
     func shorts(_ token: String?, after video: String?, key: String?) async throws -> Feed {
         let reply = try await send(Ask(ask: "shorts", token: token, video: video, key: key))
         guard let feed: Feed = Core.value(rt_shorts, reply) else { throw Problem.unreadable }

@@ -21,7 +21,13 @@ struct WatchScreen: View {
     @Environment(\.isGlass) private var isGlass
 
     private let small: CGFloat = 64
-    private var isWide: Bool { size.width > size.height }
+    /// An unfolded iPhone or an iPad: there is room for more than the video.
+    private var isLarge: Bool { min(size.width, size.height) >= 560 }
+    /// The video fills the screen.
+    private var isWide: Bool { isLarge ? model.fillsScreen : size.width > size.height }
+    /// What comes next stands beside the video.
+    private var isBeside: Bool { isLarge && !isWide && size.width > size.height * 1.05 }
+    private var videoWidth: CGFloat { isBeside ? (size.width * 0.62).rounded() : size.width }
 
     var body: some View {
         let width = between(size.width - 24, size.width)
@@ -33,9 +39,17 @@ struct WatchScreen: View {
 
             // Gone when small: even invisible, it would take the touches of what is below.
             if !isWide, openness > 0 {
-                WatchPage()
-                    .frame(width: size.width, height: max(size.height - insets.top - size.width * 9 / 16, 0))
-                    .offset(y: insets.top + size.width * 9 / 16)
+                ZStack(alignment: .topLeading) {
+                    WatchPage(part: isBeside ? .about : .all)
+                        .frame(width: videoWidth, height: max(size.height - insets.top - videoWidth * 9 / 16, 0))
+                        .offset(y: insets.top + videoWidth * 9 / 16)
+                    if isBeside {
+                        WatchPage(part: .next)
+                            .frame(width: max(size.width - videoWidth - insets.trailing, 0), height: max(size.height - insets.top, 0))
+                            .offset(x: videoWidth, y: insets.top)
+                    }
+                }
+                .frame(width: size.width, height: size.height, alignment: .topLeading)
                     .opacity(openness * openness)
                     .allowsHitTesting(openness == 1)
                     .accessibilityHidden(openness < 1)
@@ -57,7 +71,7 @@ struct WatchScreen: View {
                 PlayerPicture()
                 if openness == 1 {
                     // A video is dark in light mode, too, so it always gets the bright colors.
-                    Controls(isWide: isWide, width: size.width, insets: insets, minimize: { set(false) })
+                    Controls(isWide: isWide, width: isWide ? size.width : videoWidth, insets: insets, minimize: { set(false) })
                         .environment(\.palette, ThemeStore.shared.dark)
                         .environment(\.colorScheme, .dark)
                 }
@@ -103,6 +117,12 @@ struct WatchScreen: View {
             Turning.askAgain()
             Turning.follow(model.isOpen)
         }
+        // Folding and unfolding changes it while a video plays.
+        .onChange(of: isLarge, initial: true) {
+            Turning.isLarge = isLarge
+            if !isLarge { model.fillsScreen = false }
+            Turning.follow(model.isOpen)
+        }
         .onChange(of: model.isOpen) { _, open in withAnimation(Motion.spatial) { openness = open ? 1 : 0 } }
         .onDisappear {
             Turning.askAgain()
@@ -117,7 +137,7 @@ struct WatchScreen: View {
     private var videoSize: CGSize {
         if isWide, openness == 1 { return size }
         let height = small - 8
-        let width = between(height * 16 / 9, size.width)
+        let width = between(height * 16 / 9, videoWidth)
         return CGSize(width: width, height: width * 9 / 16)
     }
 
@@ -125,7 +145,7 @@ struct WatchScreen: View {
 
     private func set(_ open: Bool) {
         Smooth.shared.keep()
-        if !open, isWide { Turning.to(.portrait) }
+        if !open, isWide { Turning.fill(false) }
         model.isOpen = open
         withAnimation(Motion.spatial) { openness = open ? 1 : 0 }
     }
@@ -144,7 +164,9 @@ struct WatchScreen: View {
             }
             .onEnded { touch in
                 if isWide {
-                    if touch.translation.height > 60 { Turning.to(.portrait) }
+                    guard touch.translation.height > 60 else { return }
+                    // Without the swipes at the sides one pull does all of it.
+                    if Watching.shared.slides { Turning.fill(false) } else { set(false) }
                     return
                 }
                 // Where the finger was going counts more than where it stopped.
@@ -160,6 +182,8 @@ enum Turning {
     private static var scene: UIWindowScene? { UIApplication.shared.connectedScenes.first as? UIWindowScene }
 
     private static let motion = CMMotionManager()
+    /// There is room for the video and the page around it, so nothing has to turn.
+    static var isLarge = false
     /// How the phone was held last.
     private static var held: UIInterfaceOrientationMask?
 
@@ -168,7 +192,7 @@ enum Turning {
     static func follow(_ on: Bool) {
         motion.stopDeviceMotionUpdates()
         held = nil
-        guard on, Watching.shared.turnsAlong, UIDevice.current.userInterfaceIdiom == .phone, motion.isDeviceMotionAvailable else { return }
+        guard on, !isLarge, Watching.shared.turnsAlong, UIDevice.current.userInterfaceIdiom == .phone, motion.isDeviceMotionAvailable else { return }
         motion.deviceMotionUpdateInterval = 0.2
         motion.startDeviceMotionUpdates(to: .main) { data, _ in
             guard let gravity = data?.gravity else { return }
@@ -187,6 +211,13 @@ enum Turning {
     /// iOS remembers which ways are allowed. With a video open there are more.
     static func askAgain() {
         scene?.keyWindow?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+    }
+
+    /// Full screen, in the way that fits to the screen.
+    static func fill(_ isOn: Bool) {
+        guard isLarge else { return to(isOn ? .landscapeRight : .portrait) }
+        Smooth.shared.keep()
+        withAnimation(Motion.spatial) { PlayerModel.shared.fillsScreen = isOn }
     }
 
     static func to(_ way: UIInterfaceOrientationMask) {
@@ -316,7 +347,7 @@ private struct Timeline: View {
                 if let chapter = model.chapter, !isSecret { Text("· " + chapter.title).font(.small).lineLimit(1) }
                 Spacer()
                 Button {
-                    Turning.to(isWide ? .portrait : .landscapeRight)
+                    Turning.fill(!isWide)
                     touched()
                 } label: {
                     Image(systemName: isWide ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
@@ -404,7 +435,7 @@ private struct Controls: View {
                 side(isForward: false)
                 side(isForward: true)
             }
-            if isWide {
+            if isWide, Watching.shared.slides {
                 HStack(spacing: 0) {
                     edge(isVolume: false)
                     Spacer(minLength: 0)
@@ -420,7 +451,7 @@ private struct Controls: View {
             if let jump { ring(jump) }
             CaptionLine(isWide: isWide, isRaised: isVisible)
             if model.isQuiet, !model.isHeld { pill("Silence", "hare.fill").frame(maxHeight: .infinity, alignment: .top).padding(.top, 14) }
-            if model.isHeld { pill("2×", "forward.fill").frame(maxHeight: .infinity, alignment: .top).padding(.top, 14) }
+            if model.isHeld { pill(Speeds.name(Float(Watching.shared.holdSpeed)), "forward.fill").frame(maxHeight: .infinity, alignment: .top).padding(.top, 14) }
             if let level { pill("\(Int(level.value * 100)) %", level.icon) }
             if let next = model.upNext { UpNext(item: next) } else if let answer = door.answer { show(answer) }
         }
@@ -569,9 +600,7 @@ private struct Controls: View {
                 }
                 .pickerStyle(.menu)
                 Picker("Speed", selection: Binding(get: { model.speed }, set: { model.choose(speed: $0) })) {
-                    ForEach([0.5, 0.75, 1, 1.25, 1.5, 1.75, 2], id: \.self) { (speed: Float) in
-                        Text(speed == 1 ? "Normal" : "\(speed.formatted())×").tag(speed)
-                    }
+                    ForEach(Speeds.all, id: \.self) { Text(Speeds.name($0)).tag($0) }
                 }
                 .pickerStyle(.menu)
                 if model.voices.count > 1 {
@@ -705,6 +734,10 @@ private struct PlayButton: View {
 // MARK: The page
 
 private struct WatchPage: View {
+    /// On a large screen what comes next has a place of its own.
+    enum Part { case all, about, next }
+
+    var part = Part.all
     @State private var model = PlayerModel.shared
     @State private var features = Features.shared
     @State private var isUnfolded = false
@@ -716,33 +749,37 @@ private struct WatchPage: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 14) {
-                Text(isSecret ? "Title hidden, no spoilers" : model.page?.title ?? model.item?.title ?? "")
-                    .font(.title1)
-                    .foregroundStyle(palette[.onSurface])
-                    .padding(.top, 16)
-                    .accessibilityAddTraits(.isHeader)
-                if let channel = model.item?.channel { ChannelLine(channel: channel, subscribers: model.page?.subscribers) }
-                Actions()
-                if isSecret {
-                    Button { if let item = model.item { withAnimation(Motion.spatial) { features.reveal(item) }
-                        model.updateLockScreen()
-                    } } label: {
-                        Label("Show title, length and comments", systemImage: "eye")
+                if part != .next {
+                    Text(isSecret ? "Title hidden, no spoilers" : model.page?.title ?? model.item?.title ?? "")
+                        .font(.title1)
+                        .foregroundStyle(palette[.onSurface])
+                        .padding(.top, 16)
+                        .accessibilityAddTraits(.isHeader)
+                    if let channel = model.item?.channel { ChannelLine(channel: channel, subscribers: model.page?.subscribers) }
+                    Actions()
+                    if isSecret {
+                        Button { if let item = model.item { withAnimation(Motion.spatial) { features.reveal(item) }
+                            model.updateLockScreen()
+                        } } label: {
+                            Label("Show title, length and comments", systemImage: "eye")
+                        }
+                        .buttonStyle(MaterialButton())
+                    } else {
+                        if features.isOn(.recap), model.resumed != nil, !model.captions.isEmpty, Recap.isPossible { RecapCard() }
+                        about
+                        if let video = model.item?.id, let token = model.page?.comments { CommentsCard(video: video, token: token) }
+                        if features.isOn(.find), !model.captions.isEmpty { TalkCard() }
                     }
-                    .buttonStyle(MaterialButton())
-                } else {
-                    if features.isOn(.recap), model.resumed != nil, !model.captions.isEmpty, Recap.isPossible { RecapCard() }
-                    about
-                    if let video = model.item?.id, let token = model.page?.comments { CommentsCard(video: video, token: token) }
-                    if features.isOn(.find), !model.captions.isEmpty { TalkCard() }
                 }
-                Coming(isSecret: isSecret)
-                if let page = model.page {
-                    ForEach(page.next.blocks.flatMap(\.items).filter { !features.hides($0) && !(hidesShorts && $0.kind == .short) }) { item in SmallCard(item: item) }
-                } else if let problem = model.pageProblem {
-                    Text(problem).font(.words).foregroundStyle(palette[.onSurfaceVariant])
-                } else {
-                    Loader().frame(maxWidth: .infinity).padding(24)
+                if part != .about {
+                    Coming(isSecret: isSecret)
+                    if let page = model.page {
+                        ForEach(page.next.blocks.flatMap(\.items).filter { !features.hides($0) && !(hidesShorts && $0.kind == .short) }) { item in SmallCard(item: item) }
+                    } else if let problem = model.pageProblem {
+                        Text(problem).font(.words).foregroundStyle(palette[.onSurfaceVariant])
+                    } else {
+                        Loader().frame(maxWidth: .infinity).padding(24)
+                    }
                 }
             }
             .padding(.horizontal, 16)

@@ -236,9 +236,10 @@ struct FeedList<Top: View>: View {
 
     var body: some View {
         GeometryReader { area in
-            let wide = area.size.width > 600
-            let columns = wide ? [GridItem(.flexible(), spacing: 20), GridItem(.flexible())] : [GridItem(.flexible())]
-            let width = (area.size.width - (wide ? 52 : 32)) / CGFloat(columns.count)
+            // One on a phone, two on an unfolded one, more on an iPad.
+            let count = area.size.width > 600 ? max(Int((area.size.width - 12) / 340), 2) : 1
+            let columns = Array(repeating: GridItem(.flexible(), spacing: 20, alignment: .top), count: count)
+            let width = (area.size.width - 32 - CGFloat(count - 1) * 20) / CGFloat(count)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 24) {
                     top
@@ -315,18 +316,29 @@ struct FeedList<Top: View>: View {
 }
 
 extension View {
-    /// For the scrolling of a whole page: the dock goes away on the way down.
+    /// For the scrolling of a whole page: the dock goes away on the way down, and a tap on
+    /// the tab goes to the top.
     func movesDock() -> some View { modifier(MovesDock()) }
 }
 
 private struct MovesDock: ViewModifier {
+    @State private var position = ScrollPosition(idType: String.self)
+    @State private var router = Router.shared
+    @Environment(\.tab) private var tab
+
     private struct Place: Equatable {
         var now: Double
         var end: Double
     }
 
     func body(content: Content) -> some View {
-        content.onScrollGeometryChange(for: Place.self) { area in
+        content
+        .scrollPosition($position)
+        .onChange(of: tab.flatMap { router.tops[$0] }) {
+            Smooth.shared.keep()
+            withAnimation(Motion.isOff ? nil : .easeInOut(duration: 0.4)) { position.scrollTo(edge: .top) }
+        }
+        .onScrollGeometryChange(for: Place.self) { area in
             Place(
                 now: area.contentOffset.y + area.contentInsets.top,
                 end: area.contentSize.height + area.contentInsets.top + area.contentInsets.bottom - area.containerSize.height
@@ -341,4 +353,6 @@ private struct MovesDock: ViewModifier {
 extension EnvironmentValues {
     /// What the bar and the small player cover at the bottom.
     @Entry var bottomRoom: CGFloat = 0
+    /// The tab a page is in.
+    @Entry var tab: Router.Tab?
 }

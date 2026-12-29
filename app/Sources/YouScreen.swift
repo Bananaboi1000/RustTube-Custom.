@@ -17,6 +17,9 @@ struct YouScreen: View {
                     Rows(title: "YouTube account") {
                         row("History", "clock.arrow.circlepath", .history)
                         row("Subscribed channels", "person.2", .channels)
+                        row("Playlists", "list.bullet.rectangle", .playlists)
+                        row(Item.watchLater.title, "clock", .playlist(.watchLater))
+                        row(Item.liked.title, "hand.thumbsup", .playlist(.liked))
                     }
                 } else {
                     SignInCard()
@@ -27,7 +30,7 @@ struct YouScreen: View {
                     if let name = door.name { row(name, "puzzlepiece.extension", .extra, "SponsorBlock") }
                 }
                 Rows(title: "App") {
-                    row("Look", "paintpalette", .look, "Theme, color, dock, animation")
+                    row("Look", "paintpalette", .look, "Theme, color, icon, dock, animation")
                     row("Privacy", "hand.raised", .privacy, "History, and who gets to know what")
                     row("Updates", "arrow.down.circle", .updates, "Version \(Updates.mine)")
                     row("About RustTube", "info.circle", .about, "Code, tweak, thanks")
@@ -175,6 +178,63 @@ struct Explained: View {
     }
 }
 
+/// The crab in other clothes.
+private struct IconChoice: View {
+    /// The name of the icon in the app, and what people read. Nothing is the usual one.
+    private static let all: [(id: String?, name: String)] = [
+        (nil, "Crab"), ("Night", "Night"), ("Ocean", "Ocean"), ("Coral", "Coral"), ("Mono", "Black and white"), ("Play", "Play button"),
+    ]
+
+    @State private var chosen = UIApplication.shared.alternateIconName
+    @State private var hasFailed = false
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        VStack(spacing: 14) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .top), count: 3), spacing: 16) {
+                ForEach(Self.all, id: \.name) { icon in
+                    let isOn = icon.id == chosen
+                    Button { choose(icon.id) } label: {
+                        VStack(spacing: 8) {
+                            Image("Icon-\(icon.id ?? "Crab")")
+                                .resizable()
+                                .frame(width: 64, height: 64)
+                                .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+                                .padding(4)
+                                .overlay { RoundedRectangle(cornerRadius: 19, style: .continuous).strokeBorder(palette[.primary], lineWidth: 3).opacity(isOn ? 1 : 0) }
+                            Text(icon.name)
+                                .font(.google(12, isOn ? .semibold : .regular, like: .caption))
+                                .foregroundStyle(palette[.onSurface])
+                                .multilineTextAlignment(.center)
+                        }
+                    }
+                    .buttonStyle(Soft(scale: 0.92))
+                    .accessibilityAddTraits(isOn ? .isSelected : [])
+                }
+            }
+            if hasFailed {
+                Text("iOS didn't change the icon. Some tools for signing take the other icons out.")
+                    .font(.small)
+                    .foregroundStyle(palette[.onSurfaceVariant])
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func choose(_ name: String?) {
+        guard name != chosen else { return }
+        Task {
+            do {
+                try await UIApplication.shared.setAlternateIconName(name)
+                hasFailed = false
+            } catch {
+                hasFailed = true
+            }
+            withAnimation(Motion.spatialFast) { chosen = UIApplication.shared.alternateIconName }
+        }
+    }
+}
+
 struct LookPage: View {
     @State private var theme = ThemeStore.shared
     @State private var router = Router.shared
@@ -214,7 +274,15 @@ struct LookPage: View {
             }
             Rows(title: "Light or dark") {
                 segments([(.system, "Like iPhone"), (.light, "Light"), (.dark, "Dark")], $theme.mode)
+                if theme.mode != .light {
+                    Toggle(isOn: $theme.isBlack.animation(Motion.effect)) {
+                        Explained(name: "Black", words: "Real black instead of dark grey. Saves battery on screens that turn black pixels off.")
+                    }
+                    .toggleStyle(MaterialSwitch())
+                    .row(palette)
+                }
             }
+            if UIApplication.shared.supportsAlternateIcons { Rows(title: "App icon") { IconChoice().row(palette) } }
             Rows(title: "Dock") {
                 Toggle(isOn: $router.hidesDock) { Explained(name: "Hide it while scrolling", words: "It goes away on the way down and comes back on the way up.") }
                     .toggleStyle(MaterialSwitch())

@@ -150,6 +150,7 @@ private struct TabPage: View {
                 }
             }
         }
+        .environment(\.tab, tab)
         .opacity(isOpen ? 1 : 0)
         .scaleEffect(isOpen || Motion.isOff ? 1 : 0.97)
         .animation(isOpen ? Motion.spatial : Motion.effect, value: isOpen)
@@ -176,6 +177,7 @@ private struct TabPage: View {
         case .playlist(let item): PlaylistScreen(item: item)
         case .history: MineScreen(page: "history", title: "History")
         case .channels: MineScreen(page: "channels", title: "Subscribed channels")
+        case .playlists: MineScreen(page: "playlists", title: "Playlists")
         case .watching: WatchingPage()
         case .lists: ListsPage()
         case .habits: HabitsPage()
