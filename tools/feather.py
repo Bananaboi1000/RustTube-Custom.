@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Writes the source that Feather, AltStore and SideStore can add.
 
-tools/feather.py <RustTube.ipa> <folder> "<what is new>"
+tools/feather.py <RustTube.ipa> <folder of RustTube-Extra> "<what is new>"
 
-Everything in the folder belongs into the release with the tag `feather`. The link to
-add in Feather always stays the same.
+The IPA itself belongs into the release with the tag `feather`. The list and the icon
+are normal files in RustTube-Extra, so the link to add in Feather always stays the same.
 """
 import json
 import plistlib
@@ -15,7 +15,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 HOME = "https://github.com/TrapNewz/RustTube-iOS"
-FILES = f"{HOME}/releases/download/feather"
+IPA = f"{HOME}/releases/download/feather/RustTube.ipa"
+ICON = "https://raw.githubusercontent.com/TrapNewz/RustTube-Extra/main/feather-icon.png"
 
 ipa, out, news = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
 with zipfile.ZipFile(ipa) as archive:
@@ -23,16 +24,15 @@ with zipfile.ZipFile(ipa) as archive:
     about = plistlib.loads(archive.read(name))
 
 out.mkdir(parents=True, exist_ok=True)
-shutil.copy(ipa, out / "RustTube.ipa")
 icons = Path(__file__).parent.parent / "app/Assets.xcassets/AppIcon.appiconset"
-shutil.copy(icons / "light.png", out / "icon.png")
+shutil.copy(icons / "light.png", out / "feather-icon.png")
 
 version = {
     "version": about["CFBundleShortVersionString"],
     "buildVersion": about["CFBundleVersion"],
     "date": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
     "localizedDescription": news,
-    "downloadURL": f"{FILES}/RustTube.ipa",
+    "downloadURL": IPA,
     "size": ipa.stat().st_size,
     "minOSVersion": about["MinimumOSVersion"],
 }
@@ -40,7 +40,7 @@ source = {
     "name": "RustTube",
     "identifier": "com.trapnewz.rusttube.source",
     "subtitle": "Test versions of RustTube",
-    "iconURL": f"{FILES}/icon.png",
+    "iconURL": ICON,
     "website": HOME,
     "tintColor": "#e5482d",
     "apps": [
@@ -53,7 +53,7 @@ source = {
                 "Watches YouTube videos without ads, with a queue, captions and background play. "
                 "Free and open source. A test version, not connected to YouTube or Google."
             ),
-            "iconURL": f"{FILES}/icon.png",
+            "iconURL": ICON,
             "tintColor": "#e5482d",
             "category": "entertainment",
             "screenshotURLs": [],
