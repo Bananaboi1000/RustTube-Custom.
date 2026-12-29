@@ -143,6 +143,8 @@ final class RemoteTests: XCTestCase {
             press(.menu)
             press(.right)
         }
+        press(.menu)
+        picture("player-plain", after: 1)
         leavePlayer()
         picture("player-closed", after: 1)
     }

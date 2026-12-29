@@ -22,6 +22,10 @@ final class Cinema: NSObject, AVPlayerViewControllerDelegate {
     @ObservationIgnored private let words = CaptionLabel()
     /// Where the captions end, above the lower edge.
     @ObservationIgnored private var floor: NSLayoutConstraint?
+    @ObservationIgnored private var hasControls = false
+    /// One of the tabs below the time line is open. tvOS doesn't say so, but then something
+    /// small is chosen and not the whole picture.
+    @ObservationIgnored private var hasTabs = false
 
     /// What YouTube suggests after this one. The old list stays until the new one is there.
     private(set) var suggestions: [Item] = []
@@ -110,6 +114,14 @@ final class Cinema: NSObject, AVPlayerViewControllerDelegate {
                 staysPaused = true
                 // YouTube hears at once where it was, for going on with the phone.
                 report(isLast: true)
+            }
+            .store(in: &watching)
+        NotificationCenter.default.publisher(for: UIFocusSystem.didUpdateNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] message in
+                guard let self, isOpen, let change = message.userInfo?[UIFocusSystem.focusUpdateContextUserInfoKey] as? UIFocusUpdateContext else { return }
+                hasTabs = change.nextFocusedItem.map { $0.frame.width < self.screen.view.bounds.width * 0.9 } ?? false
+                placeCaptions()
             }
             .store(in: &watching)
         screen.publisher(for: \.isReadyForDisplay).receive(on: DispatchQueue.main).sink { [weak self] isReady in
@@ -706,9 +718,16 @@ final class Cinema: NSObject, AVPlayerViewControllerDelegate {
         with coordinator: any AVPlayerViewControllerAnimationCoordinator
     ) {
         MainActor.assumeIsolated {
-            floor?.constant = isVisible ? Self.high : Self.low
-            coordinator.addCoordinatedAnimations({ controller.contentOverlayView?.layoutIfNeeded() }, completion: nil)
+            hasControls = isVisible
+            placeCaptions()
         }
+    }
+
+    private func placeCaptions() {
+        let place = hasControls || hasTabs ? Self.high : Self.low
+        guard let floor, floor.constant != place else { return }
+        floor.constant = place
+        UIView.animate(withDuration: Motion.isOff ? 0 : 0.25) { self.screen.contentOverlayView?.layoutIfNeeded() }
     }
 
     // MARK: In the corner
@@ -875,7 +894,6 @@ private struct MoreVideos: View {
                 // What was in line, from a playlist for example, still comes after it.
                 ForEach(cinema.suggestions) { VideoCard(item: $0, width: 340, rest: cinema.queue) }
             }
-            .padding(.horizontal, 80)
             .padding(.vertical, 24)
         }
         .scrollClipDisabled()
