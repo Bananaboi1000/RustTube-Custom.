@@ -8,6 +8,12 @@ Unofficial. Not connected to YouTube or Google.
 
 > **Early version.** Expect bugs, and please [report them](https://github.com/TrapNewz/RustTube-iOS/issues).
 
+<p>
+  <img src="docs/pictures/home.jpg" width="32%" alt="Home with recommendations and videos to go on with">
+  <img src="docs/pictures/subscriptions.jpg" width="32%" alt="New videos of the subscriptions">
+  <img src="docs/pictures/you.jpg" width="32%" alt="The page with the account and the settings">
+</p>
+
 ## What it does
 
 - **Your YouTube:** recommendations, subscriptions, playlists, likes and history, or no account at all
