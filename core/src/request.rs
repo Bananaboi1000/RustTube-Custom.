@@ -57,6 +57,10 @@ pub enum Ask {
     MineMore {
         token: String,
     },
+    /// A playlist that only the person can see, like "Watch later".
+    MineList {
+        id: String,
+    },
     /// Where to report that a video was watched, for the history.
     History {
         video: String,
@@ -115,6 +119,7 @@ pub enum Page {
     Channels,
     History,
     Library,
+    Playlists,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize)]
@@ -248,10 +253,14 @@ pub fn request(ask: &Ask, place: &Place, key: Option<&str>) -> Option<Request> {
                 Page::Channels => "FEchannels",
                 Page::History => "FEhistory",
                 Page::Library => "FEmy_youtube",
+                Page::Playlists => "FEplaylist_aggregation",
             };
             mine("browse", json!({ "browseId": id }))
         }
         Ask::MineMore { token } => mine("browse", json!({ "continuation": token })),
+        Ask::MineList { id } if is_id(id) => {
+            mine("browse", json!({ "browseId": format!("VL{id}") }))
+        }
         Ask::History { video, stamp } if is_video_id(video) => mine(
             "player",
             json!({
@@ -340,6 +349,7 @@ pub fn request(ask: &Ask, place: &Place, key: Option<&str>) -> Option<Request> {
         Ask::Browse { .. }
         | Ask::Watch { .. }
         | Ask::Player { .. }
+        | Ask::MineList { .. }
         | Ask::History { .. }
         | Ask::Like { .. }
         | Ask::Subscribe { .. }
@@ -502,6 +512,8 @@ mod tests {
         }
         for question in [
             r#"{"ask":"mine","page":"home"}"#.to_owned(),
+            r#"{"ask":"mine","page":"playlists"}"#.to_owned(),
+            r#"{"ask":"minelist","id":"WL"}"#.to_owned(),
             format!(r#"{{"ask":"like","video":"{VIDEO}","like":"like"}}"#),
             format!(r#"{{"ask":"standing","video":"{VIDEO}"}}"#),
         ] {

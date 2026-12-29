@@ -62,12 +62,27 @@ pub struct Feed {
     pub blocks: Vec<Block>,
     /// Ask with this for the rest.
     pub more: Option<String>,
+    /// What the page says about itself: "@TED", "28.1M subscribers", "5.9K videos".
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub about: Vec<String>,
 }
 
 pub fn feed(reply: &Json) -> Feed {
     let mut picker = Picker::default();
     picker.walk(reply);
+    picker.feed.about = about(reply).unwrap_or_default();
     picker.feed
+}
+
+/// The lines below the name of a channel or a playlist.
+fn about(reply: &Json) -> Option<Vec<String>> {
+    let rows = reply
+        .get("header")?
+        .find("pageHeaderViewModel")?
+        .list_at("metadata/contentMetadataViewModel/metadataRows");
+    let parts = rows.iter().flat_map(|row| row.list_at("metadataParts"));
+    let words = parts.filter_map(|part| part.words_at("text"));
+    Some(words.filter(|w| w != "Playlist").collect())
 }
 
 #[derive(Default)]
@@ -608,6 +623,7 @@ pub fn sequence(reply: &Json) -> Feed {
             items,
         }],
         more: more.map(str::to_owned),
+        about: Vec::new(),
     }
 }
 
@@ -634,6 +650,7 @@ pub fn flat(feed: Feed) -> Feed {
     Feed {
         blocks,
         more: feed.more,
+        about: feed.about,
     }
 }
 
@@ -672,7 +689,10 @@ pub fn mix(feeds: &[Feed], watched: &[String]) -> Feed {
             items,
         }]
     };
-    Feed { blocks, more: None }
+    Feed {
+        blocks,
+        ..Feed::default()
+    }
 }
 
 #[cfg(test)]
@@ -699,5 +719,14 @@ mod tests {
             assert_eq!(item.views.as_deref(), Some("46K views"));
             assert_eq!(item.age.as_deref(), Some("19 hours ago"));
         }
+    }
+
+    #[test]
+    fn a_page_says_how_many_follow_it() {
+        let page = r#"{"header":{"pageHeaderRenderer":{"content":{"pageHeaderViewModel":{"metadata":{"contentMetadataViewModel":{"metadataRows":[
+            {"metadataParts":[{"text":{"content":"@TED"}}]},
+            {"metadataParts":[{"text":{"content":"28.1M subscribers"}},{"text":{"content":"5.9K videos"}}]}]}}}}}},"contents":[]}"#;
+        let feed = feed(&crate::json::read(page.as_bytes()).unwrap());
+        assert_eq!(feed.about, ["@TED", "28.1M subscribers", "5.9K videos"]);
     }
 }
