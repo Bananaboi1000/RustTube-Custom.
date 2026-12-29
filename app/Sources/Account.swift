@@ -176,7 +176,7 @@ private enum Keychain {
 
     /// Some tools sign an app in a way that iOS keeps the keychain from it. Then the key
     /// lies in a file only this app can read, and not in backups either.
-    private static let spare = URL.applicationSupportDirectory.appending(path: "account")
+    private static let spare = URL.own.appending(path: "account")
 
     static func read() -> Data? {
         var found: CFTypeRef?
@@ -194,7 +194,7 @@ private enum Keychain {
             try? FileManager.default.removeItem(at: spare)
             return
         }
-        try? FileManager.default.createDirectory(at: URL.applicationSupportDirectory, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: URL.own, withIntermediateDirectories: true)
         try? data.write(to: spare, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         var file = spare
         var values = URLResourceValues()

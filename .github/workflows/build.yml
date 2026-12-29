@@ -111,11 +111,82 @@ jobs:
           path: build/pictures
           if-no-files-found: ignore
 
+  tv:
+    name: Apple TV app
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      TVOS_DEPLOYMENT_TARGET: "18.0"
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Build the core for Apple TV and simulator
+        run: |
+          rustup target add aarch64-apple-tvos aarch64-apple-tvos-sim
+          cargo build --release --target aarch64-apple-tvos --target aarch64-apple-tvos-sim
+
+      - name: Make the project
+        run: |
+          brew install xcodegen
+          xcodegen
+
+      - name: Build the IPA
+        run: |
+          set -o pipefail
+          xcodebuild -project RustTube.xcodeproj -scheme RustTubeTV -configuration Release \
+            -sdk appletvos -destination 'generic/platform=tvOS' \
+            -derivedDataPath build/tv CODE_SIGNING_ALLOWED=NO build | tee build/tv.log | grep -E 'error:|warning: .*(app|tv)/Sources|BUILD' || (tail -60 build/tv.log; exit 1)
+          mkdir -p build/tv-ipa/Payload
+          cp -R build/tv/Build/Products/Release-appletvos/RustTubeTV.app build/tv-ipa/Payload/
+          plutil -replace RustTubeSource -string "$(git rev-parse 'HEAD^{tree}')" build/tv-ipa/Payload/RustTubeTV.app/Info.plist
+          plutil -p build/tv-ipa/Payload/RustTubeTV.app/Info.plist
+          (cd build/tv-ipa && zip -qry ../RustTubeTV.ipa Payload)
+          ls -lh build/RustTubeTV.ipa
+
+      - uses: actions/upload-artifact@v7
+        with:
+          path: build/RustTubeTV.ipa
+          archive: false
+
+      - name: Walk through it with the remote
+        run: |
+          set -o pipefail
+          tv=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          tvs = [d for r, all in json.load(sys.stdin)["devices"].items() if "tvOS" in r for d in all if "4K" in d["name"] and "1080p" not in d["name"]]
+          print(tvs[-1]["udid"])')
+          xcodebuild -project RustTube.xcodeproj -scheme RustTubeTV -destination "id=$tv" \
+            -derivedDataPath build/tv-sim -resultBundlePath build/tv.xcresult CODE_SIGNING_ALLOWED=NO test \
+            | tee build/tv-test.log | grep -E 'error:|Test Case|TEST|BUILD' || (tail -80 build/tv-test.log; exit 1)
+
+      - name: Take the pictures out of the test
+        if: always()
+        run: |
+          mkdir -p build/tv-pictures
+          xcrun xcresulttool export attachments --path build/tv.xcresult --output-path build/tv-raw || exit 0
+          python3 - <<'PY'
+          import json, re, shutil
+          for test in json.load(open("build/tv-raw/manifest.json")):
+              for one in test["attachments"]:
+                  name = re.sub(r"_\d+_[0-9A-F-]{36}", "", one["suggestedHumanReadableName"])
+                  if name.endswith(".png"):
+                      shutil.copy(f"build/tv-raw/{one['exportedFileName']}", f"build/tv-pictures/{name}")
+          PY
+          find ~/Library/Logs/DiagnosticReports -name 'RustTubeTV*' -exec cp {} build/tv-pictures/ \; 2> /dev/null || true
+          ls build/tv-pictures
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: tv-pictures
+          path: build/tv-pictures
+          if-no-files-found: ignore
+
   # Puts the files into a draft release, which only people who can write to this
   # repository see. A real release is made by hand from it.
   handout:
     name: Test files
-    needs: app
+    needs: [app, tv]
     # Also when the pictures failed, but not when someone stopped the build.
     if: ${{ !cancelled() && github.event.pull_request.head.repo.fork != true }}
     runs-on: ubuntu-latest
@@ -131,6 +202,8 @@ jobs:
           path: files
       - run: |
           mkdir -p files && find files -type f
-          if [ -d files/pictures ]; then (cd files/pictures && zip -qr ../../pictures.zip .); fi
+          for one in pictures tv-pictures; do
+            if [ -d "files/$one" ]; then (cd "files/$one" && zip -qr "../../$one.zip" .); fi
+          done
           gh release view test-build > /dev/null 2>&1 || gh release create test-build --draft --title "Test build" --notes "The newest build of a pull request, for trying."
-          find . -maxdepth 3 -type f \( -name '*.ipa' -o -name '*.tar.gz' -o -name pictures.zip \) -print0 | xargs -0 -r gh release upload test-build --clobber
+          find . -maxdepth 3 -type f \( -name '*.ipa' -o -name '*.tar.gz' -o -name '*pictures.zip' \) -print0 | xargs -0 -r gh release upload test-build --clobber
