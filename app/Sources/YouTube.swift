@@ -36,10 +36,10 @@ struct Place: Encodable, Sendable {
 
     static var here: Place {
         let locale = Locale.current
-        return Place(
-            language: locale.language.languageCode?.identifier ?? "en",
-            country: locale.region?.identifier ?? "US"
-        )
+        var language = locale.language.languageCode?.identifier ?? "en"
+        // There are two of them for YouTube, and it refuses the bare "zh".
+        if language == "zh" { language = locale.language.script == .hanTraditional ? "zh-TW" : "zh-CN" }
+        return Place(language: language, country: locale.region?.identifier ?? "US")
     }
 }
 
@@ -226,12 +226,13 @@ actor YouTube {
 
     /// The person's own playlists and the ones they saved.
     func playlists(key: String) async throws -> Feed {
-        var feed = try await mine("playlists", key: key)
-        if feed.isEmpty { feed = try await mine("library", key: key) }
-        feed.blocks = feed.blocks.compactMap { block in
-            var block = block
-            block.items.removeAll { $0.kind != .playlist }
-            return block.items.isEmpty ? nil : block
+        var feed = (try? await mine("playlists", key: key))?.playlists ?? Feed()
+        try Task.checkCancellation()
+        if feed.isEmpty { feed = try await mine("library", key: key).playlists }
+        // The first parts can hold only other things.
+        for _ in 0..<5 where feed.isEmpty {
+            guard let token = feed.more else { break }
+            feed.add(try await more(token, kind: "minemore", key: key).playlists)
         }
         return feed
     }

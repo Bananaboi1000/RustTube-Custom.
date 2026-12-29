@@ -110,6 +110,7 @@ struct MaterialButton: ButtonStyle {
 }
 
 struct Chip: View {
+    /// Shown as they are: they can be the name of a folder or a chapter.
     var words: String
     var isOn: Bool
     var action: () -> Void
@@ -117,7 +118,7 @@ struct Chip: View {
 
     var body: some View {
         Button(action: action) {
-            Text(said(words))
+            Text(words)
                 .font(.label)
                 .lineLimit(1)
                 .fixedSize()

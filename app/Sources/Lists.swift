@@ -344,8 +344,8 @@ private struct MovesDock: ViewModifier {
                 end: area.contentSize.height + area.contentInsets.top + area.contentInsets.bottom - area.containerSize.height
             )
         } action: { old, new in
-            // A list that grows is no scrolling.
-            if old.end == new.end { Router.shared.scrolled(from: old.now, to: new.now, end: new.end) }
+            // A list that grows is no scrolling, but another one can start at the top again.
+            if new.now < 40 { router.showDock() } else if old.end == new.end { Router.shared.scrolled(from: old.now, to: new.now, end: new.end) }
         }
     }
 }

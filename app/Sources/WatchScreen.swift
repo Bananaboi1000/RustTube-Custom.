@@ -118,9 +118,11 @@ struct WatchScreen: View {
             Turning.follow(model.isOpen)
         }
         // Folding and unfolding changes it while a video plays.
-        .onChange(of: isLarge, initial: true) {
+        .onChange(of: size, initial: true) { old, _ in
+            guard isLarge != Turning.isLarge else { return }
             Turning.isLarge = isLarge
-            if !isLarge { model.fillsScreen = false }
+            // Full screen stays full screen.
+            model.fillsScreen = isLarge && model.isOpen && old.width > old.height && min(old.width, old.height) < 560
             Turning.follow(model.isOpen)
         }
         .onChange(of: model.isOpen) { _, open in
@@ -457,7 +459,7 @@ private struct Controls: View {
             if let jump { ring(jump) }
             CaptionLine(isWide: isWide, isRaised: isVisible)
             if model.isQuiet, !model.isHeld { pill("Silence", "hare.fill").frame(maxHeight: .infinity, alignment: .top).padding(.top, 14) }
-            if model.isHeld { pill(Speeds.name(Float(Watching.shared.holdSpeed)), "forward.fill").frame(maxHeight: .infinity, alignment: .top).padding(.top, 14) }
+            if model.isHeld { pill(Speeds.name(model.heldSpeed), "forward.fill").frame(maxHeight: .infinity, alignment: .top).padding(.top, 14) }
             if let level { pill("\(Int(level.value * 100)) %", level.icon) }
             if let next = model.upNext { UpNext(item: next) } else if let answer = door.answer { show(answer) }
         }
@@ -587,7 +589,8 @@ private struct Controls: View {
             }
             .padding(.leading, isWide ? max(insets.leading, 16) : 6)
             .padding(.trailing, isWide ? max(insets.trailing, 16) : 6)
-            .padding(.vertical, isWide ? 14 : 2)
+            .padding(.top, isWide ? max(insets.top, 14) : 2)
+            .padding(.bottom, isWide ? 14 : 2)
         }
         .foregroundStyle(.white)
     }

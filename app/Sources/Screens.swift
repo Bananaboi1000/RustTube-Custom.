@@ -169,9 +169,9 @@ struct HomeScreen: View {
     private var chips: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 8) {
-                if store.hasOwn { Chip(words: "For you", isOn: store.topic == nil) { store.open(nil) } }
+                if store.hasOwn { Chip(words: said("For you"), isOn: store.topic == nil) { store.open(nil) } }
                 ForEach(HomeStore.topics, id: \.self) { topic in
-                    Chip(words: topic, isOn: store.topic == topic) { store.open(topic) }
+                    Chip(words: said(topic), isOn: store.topic == topic) { store.open(topic) }
                 }
             }
             .glassGroup(8)
@@ -329,6 +329,8 @@ struct MineScreen: View {
             block.items.removeAll { !chosen.has($0) }
             return block.items.isEmpty ? nil : block
         }
+        // Twelve parts without a single one: the rest would be the same.
+        if looked >= 12 { feed.more = nil }
         return feed
     }
 
@@ -336,8 +338,10 @@ struct MineScreen: View {
     private func lookFurther() {
         guard chosen != nil, looked < 12, list.feed.more != nil, feed.blocks.flatMap(\.items).count < 8 else { return }
         looked += 1
-        list.more(kind: "minemore", account: true)
+        more()
     }
+
+    private func more() { list.more(kind: "minemore", account: true) { [page] in page == "playlists" ? $0.playlists : $0 } }
 
     private var problem: String? {
         guard account.isSignedIn else { return nil }
@@ -354,7 +358,11 @@ struct MineScreen: View {
             filters: page == "subscriptions",
             hasStopped: channel == nil ? list.hasStopped : single.hasStopped,
             retry: { if let channel { open(channel) } else { load() } },
-            more: { if let channel { single.more(kind: "browsemore") { $0.named(channel) } } else { list.more(kind: "minemore", account: true) } }
+            more: {
+                if let channel { return single.more(kind: "browsemore") { $0.named(channel) } }
+                looked += 1
+                more()
+            }
         ) {
             VStack(alignment: .leading, spacing: 16) {
                 Text(said(title)).font(.headline1).foregroundStyle(palette[.onSurface]).accessibilityAddTraits(.isHeader)
@@ -371,9 +379,15 @@ struct MineScreen: View {
             .padding(.top, 12)
         }
         .refreshable {
-            load(keeps: true)
-            await list.wait()
+            if let channel {
+                open(channel, keeps: true)
+                await single.wait()
+            } else {
+                load(keeps: true)
+                await list.wait()
+            }
         }
+        .onChange(of: feed.blocks.flatMap(\.items).count) { looked = 0 }
         .onChange(of: chosen) {
             looked = 0
             lookFurther()
@@ -381,20 +395,21 @@ struct MineScreen: View {
         .onChange(of: list.feed.more) { lookFurther() }
         .onChange(of: channel) { if let channel { open(channel) } else { single.clear() } }
         .onChange(of: account.isSignedIn) { channel = nil }
-        .task(id: account.isSignedIn) { if account.isSignedIn, list.feed.isEmpty { load() } else if !account.isSignedIn { list.feed = Feed() } }
+        .task(id: account.isSignedIn) { if account.isSignedIn, list.feed.isEmpty { load() } else if !account.isSignedIn { list.clear() } }
     }
 
     private func load(keeps: Bool = false) {
         looked = 0
+        if page == "subscriptions" { Subscribed.shared.load(again: keeps) }
         list.load(keeps: keeps) { [page] in
             let key = try await Account.shared.key()
             return page == "playlists" ? try await YouTube.shared.playlists(key: key) : try await YouTube.shared.mine(page, key: key)
         }
     }
 
-    private func open(_ channel: Channel) {
+    private func open(_ channel: Channel, keeps: Bool = false) {
         guard let id = channel.id else { return }
-        single.load { try await YouTube.shared.channel(id).named(channel) }
+        single.load(keeps: keeps) { try await YouTube.shared.channel(id).named(channel) }
     }
 }
 
@@ -403,6 +418,8 @@ struct MineScreen: View {
 private struct ChannelRow: View {
     @Binding var chosen: Channel?
     @State private var subscribed = Subscribed.shared
+    /// The line with the name grows with the size of the text.
+    @ScaledMetric(relativeTo: .caption) private var line: CGFloat = 22
     @Environment(\.palette) private var palette
 
     var body: some View {
@@ -413,16 +430,18 @@ private struct ChannelRow: View {
                     LazyHStack(alignment: .top, spacing: 14) { ForEach(subscribed.channels, id: \.self) { button($0) } }.padding(.horizontal, 16)
                 }
                 .scrollIndicators(.hidden)
-                .frame(height: 92)
+                .frame(height: 70 + line)
                 .transition(.opacity)
             }
         }
         .frame(maxWidth: .infinity)
         .task { subscribed.load() }
+        // Without its picture nothing could turn the choice off.
+        .onChange(of: subscribed.channels) { if let chosen, !subscribed.channels.contains(where: chosen.isSame) { self.chosen = nil } }
     }
 
     private func button(_ channel: Channel) -> some View {
-        let isOn = channel == chosen
+        let isOn = chosen.map(channel.isSame) ?? false
         return Button { withAnimation(Motion.spatialFast) { chosen = isOn ? nil : channel } } label: {
             VStack(spacing: 6) {
                 Avatar(channel: channel, size: 56)
@@ -507,6 +526,7 @@ struct ChannelScreen: View {
             do {
                 try await YouTube.shared.subscribe(to: id, on, key: account.key())
                 PlayerModel.shared.heard(id, isSubscribed: on)
+                Subscribed.shared.changed(channel, isSubscribed: on)
             } catch {
                 isSubscribed = before
             }
@@ -531,13 +551,25 @@ struct PlaylistScreen: View {
         ) {
             VStack(alignment: .leading, spacing: 6) {
                 Text(Features.shared.title(of: item)).font(.headline1).foregroundStyle(palette[.onSurface])
-                Text(([item.channel?.name, Features.shared.isSecret(item) ? nil : item.length].compactMap { $0 } + (list.feed.about ?? [])).joined(separator: " · "))
+                Text(about.joined(separator: " · "))
                     .font(.words)
                     .foregroundStyle(palette[.onSurfaceVariant])
             }
             .padding(16)
         }
         .task { if list.feed.isEmpty { load() } }
+        .onChange(of: Account.shared.isSignedIn) {
+            list.clear()
+            load()
+        }
+    }
+
+    /// The page itself knows more than the card did.
+    private var about: [String] {
+        let name = [item.channel?.name].compactMap { $0 }
+        if Features.shared.isSecret(item) { return name }
+        if let about = list.feed.about, !about.isEmpty { return name + about }
+        return name + [item.length].compactMap { $0 }
     }
 
     private func load() { list.load(playlist: item.id) }

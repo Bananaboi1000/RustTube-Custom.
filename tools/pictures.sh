@@ -51,6 +51,33 @@ picture black 6 -mode dark -black YES
 picture french 6 -mode dark -tab you -page watching -AppleLanguages "(fr)"
 picture chinese 6 -mode light -tab you -AppleLanguages "(zh-Hans)"
 
+# How streams like YouTube's play faster than twice as fast
+xcrun simctl terminate "$phone" $id 2> /dev/null || true
+xcrun simctl launch --stderr="$PWD/$out/rates.txt" "$phone" $id -rates YES > /dev/null || true
+for _ in $(seq 1 60); do
+  if grep -q 'rates. done' "$out/rates.txt" 2> /dev/null; then break; fi
+  sleep 2
+done
+grep -F '[rates]' "$out/rates.txt" || echo "No answer about the speeds"
+xcrun simctl shutdown "$phone" || true
+
+# An iPad for what a large screen shows
+phone=$(xcrun simctl list devices available -j | python3 -c '
+import json, sys
+pads = [d for r, all in json.load(sys.stdin)["devices"].items() if "iOS" in r for d in all if "iPad" in d["name"]]
+best = [d for d in pads if "11-inch" in d["name"]] or pads
+print(best[-1]["udid"] if best else "")')
+if [ -n "$phone" ]; then
+  xcrun simctl boot "$phone" || true
+  xcrun simctl bootstatus "$phone" -b > /dev/null
+  xcrun simctl install "$phone" "$app"
+  picture pad-home 25 -mode dark
+  picture pad-channels 14 -mode dark -tab subscriptions -account YES
+  picture pad-player 10 -mode dark -demo YES
+  picture pad-player-wide 12 -mode dark -demo YES -landscape YES
+  picture pad-look 5 -mode light -tab you -page look
+fi
+
 # A crash leaves a report behind
 reports=$(find ~/Library/Logs/DiagnosticReports -name 'RustTube*' 2> /dev/null || true)
 if [ -n "$reports" ]; then

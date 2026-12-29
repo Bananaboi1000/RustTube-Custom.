@@ -344,11 +344,13 @@ final class PlayerModel: NSObject {
 
     func subscribe(_ on: Bool) {
         guard let channel = item?.channel?.id else { return }
+        let subscribedTo = item?.channel
         let before = standing
         standing = Standing(subscribed: on, opinion: before?.opinion)
         Task {
             do {
                 try await YouTube.shared.subscribe(to: channel, on, key: Account.shared.key())
+                if let subscribedTo { Subscribed.shared.changed(subscribedTo, isSubscribed: on) }
             } catch {
                 if item?.channel?.id == channel { standing = before }
             }
@@ -932,24 +934,25 @@ final class PlayerModel: NSObject {
     }
 
     private func passQuickly() {
-        let isQuiet = !isHeld && pauses.contains { $0.start <= seconds && seconds < $0.end }
+        let isQuiet = !isHeld && speed < 3 && pauses.contains { $0.start <= seconds && seconds < $0.end }
         guard isQuiet != self.isQuiet else { return }
         self.isQuiet = isQuiet
         guard isPlaying, !isHeld else { return }
-        // Not everything can be played faster than twice as fast.
-        let most: Float = player.currentItem?.canPlayFastForward == true ? 3 : 2
-        player.rate = isQuiet ? max(min(speed * 2.5, most), speed) : speed
+        player.rate = isQuiet ? min(speed * 2.5, 3) : speed
         updateLockScreen()
     }
 
     /// Kept instead of worked out: what shows it is only made again when it changes.
     private(set) var chapter: Chapter?
 
+    /// Holding never makes it slower.
+    var heldSpeed: Float { max(Float(Watching.shared.holdSpeed), speed) }
+
     /// Faster while a finger rests on the video.
     func hold(_ isHeld: Bool) {
         guard isHeld != self.isHeld, isPlaying || !isHeld else { return }
         withAnimation(Motion.spatialFast) { self.isHeld = isHeld }
-        if isPlaying { player.rate = isHeld ? Float(Watching.shared.holdSpeed) : speed }
+        if isPlaying { player.rate = isHeld ? heldSpeed : speed }
         updateLockScreen()
     }
 
@@ -957,7 +960,8 @@ final class PlayerModel: NSObject {
 
     private func startHistory() {
         guard let item, history == nil else { return }
-        Watched.add(item.id)
+        // With an account YouTube keeps that, if it is wanted.
+        if !Account.shared.isSignedIn { Watched.add(item.id) }
         guard let asking else { return }
         let play = String((0..<16).map { _ in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_".randomElement()! })
         Task {

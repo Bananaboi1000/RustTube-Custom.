@@ -83,7 +83,7 @@ final class CommentsModel {
         defer { isSending = false }
         do {
             try await YouTube.shared.comment(on: video, text, key: Account.shared.key())
-            let mine = Comment(id: UUID().uuidString, author: "You", channel: nil, avatar: nil, text: text, age: "Just now", likes: nil, replies: nil, more: nil, pinned: false, creator: false, verified: false)
+            let mine = Comment(id: UUID().uuidString, author: said("You"), channel: nil, avatar: nil, text: text, age: said("Just now"), likes: nil, replies: nil, more: nil, pinned: false, creator: false, verified: false)
             withAnimation(Motion.spatial) { items.insert(mine, at: 0) }
             return true
         } catch {

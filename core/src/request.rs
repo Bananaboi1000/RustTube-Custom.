@@ -133,8 +133,19 @@ pub enum Like {
 /// Language and country, so titles and results fit the person.
 #[derive(Debug, Deserialize)]
 pub struct Place {
+    #[serde(deserialize_with = "youtubes_language")]
     pub language: String,
     pub country: String,
+}
+
+/// YouTube refuses everything asked for in plain "zh": it wants to know which Chinese.
+fn youtubes_language<'a, D: serde::Deserializer<'a>>(from: D) -> Result<String, D::Error> {
+    let language = String::deserialize(from)?;
+    Ok(if language == "zh" {
+        "zh-CN".to_owned()
+    } else {
+        language
+    })
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -486,6 +497,17 @@ pub fn report(address: &str, play: &str, from: f64, seconds: f64, started: bool)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plain_chinese_is_refused_by_youtube() {
+        let place = |language: &str| {
+            let place = format!(r#"{{"language":"{language}","country":"US"}}"#);
+            serde_json::from_str::<Place>(&place).unwrap().language
+        };
+        assert_eq!(place("zh"), "zh-CN");
+        assert_eq!(place("zh-TW"), "zh-TW");
+        assert_eq!(place("fr"), "fr");
+    }
 
     const VIDEO: &str = "jNQXAC9IVRw";
 

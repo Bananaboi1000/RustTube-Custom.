@@ -166,12 +166,14 @@ struct Page<Content: View>: View {
 
 struct Explained: View {
     var name: String
+    /// The app's own words. The name of a channel must stay as it is.
+    var isOwn = true
     var words: String
     @Environment(\.palette) private var palette
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(said(name)).font(.title2).foregroundStyle(palette[.onSurface])
+            Text(isOwn ? said(name) : name).font(.title2).foregroundStyle(palette[.onSurface])
             Text(said(words)).font(.small).foregroundStyle(palette[.onSurfaceVariant])
         }
         .multilineTextAlignment(.leading)

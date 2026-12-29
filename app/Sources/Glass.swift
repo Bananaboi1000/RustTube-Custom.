@@ -95,13 +95,16 @@ private struct SheetPaper: ViewModifier {
 /// What lies behind everything. Glass over one flat color looks like nothing, so with that
 /// theme there is some light in the colors of the app.
 struct Ground: View {
+    @State private var theme = ThemeStore.shared
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.isGlass) private var isGlass
     @Environment(\.palette) private var palette
 
     var body: some View {
         ZStack {
             palette[.surface]
-            if isGlass {
+            // Black means black.
+            if isGlass, !(scheme == .dark && theme.isBlack) {
                 glow(palette[.primary], 0.38, UnitPoint(x: 0.05, y: 0.02), 420)
                 glow(palette[.tertiary], 0.32, UnitPoint(x: 1, y: 0.38), 380)
                 glow(palette[.primaryContainer], 0.55, UnitPoint(x: 0.1, y: 0.95), 460)

@@ -3796,6 +3796,29 @@
         }
       }
     },
+    "Mute": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mute"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couper le son"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "静音"
+          }
+        }
+      }
+    },
     "Name, like Gaming": {
       "extractionState": "manual",
       "localizations": {
@@ -4505,6 +4528,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "仅限本应用，来自 github.com/TrapNewz/RustTube-TV。"
+          }
+        }
+      }
+    },
+    "Only show": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only show"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seulement afficher"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅显示"
           }
         }
       }
@@ -7219,6 +7265,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "本应用。开源，GPL-3.0"
+          }
+        }
+      }
+    },
+    "This device has no PiP.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This device has no PiP."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cet appareil n'a pas PiP."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此设备不支持画中画。"
           }
         }
       }

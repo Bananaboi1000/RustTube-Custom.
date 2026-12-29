@@ -180,8 +180,8 @@ struct ExtraPage: View {
                 Explained(name: setting.name, words: setting.words)
                 Spacer(minLength: 8)
                 Menu {
-                    Picker(setting.name, selection: Binding(get: { setting.value }, set: { door.set(setting, $0) })) {
-                        ForEach(setting.choices, id: \.self) { Text($0.name).tag($0.value) }
+                    Picker(said(setting.name), selection: Binding(get: { setting.value }, set: { door.set(setting, $0) })) {
+                        ForEach(setting.choices, id: \.self) { Text(said($0.name)).tag($0.value) }
                     }
                 } label: {
                     Text(said(setting.choices.first { $0.value == setting.value }?.name ?? "Off"))

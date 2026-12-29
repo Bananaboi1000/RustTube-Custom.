@@ -50,6 +50,11 @@ struct Channel: Codable, Hashable, Sendable {
     var id: String?
     var avatar: String?
     var verified: Bool
+
+    func isSame(as other: Channel) -> Bool {
+        if let id, let theirs = other.id { return id == theirs }
+        return name == other.name
+    }
 }
 
 struct Item: Codable, Hashable, Identifiable, Sendable {
@@ -107,6 +112,17 @@ struct Feed: Codable, Hashable, Sendable {
 
     /// Adds the next part and leaves out what is already there. Two cards with
     /// the same id would confuse the list.
+    /// Nothing but the playlists in it.
+    var playlists: Feed {
+        var feed = self
+        feed.blocks = blocks.compactMap { block in
+            var block = block
+            block.items.removeAll { $0.kind != .playlist }
+            return block.items.isEmpty ? nil : block
+        }
+        return feed
+    }
+
     mutating func add(_ next: Feed) {
         var seen = Set(blocks.flatMap(\.items).map(\.id))
         for var block in next.blocks {

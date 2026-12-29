@@ -138,14 +138,6 @@ final class Features {
     }
 }
 
-extension Channel {
-    /// Some lists leave the id out, and then the name has to do.
-    func isSame(as other: Channel) -> Bool {
-        if let id, let theirs = other.id { return id == theirs }
-        return name == other.name
-    }
-}
-
 // MARK: Settings
 
 /// Everything about lists: what is in them and what stays out.
@@ -246,7 +238,7 @@ struct HabitsPage: View {
                 Rows(title: nil) {
                     ForEach(features.habits.reversed()) { habit in
                         HStack {
-                            Explained(name: habit.channel.name, words: words(habit))
+                            Explained(name: habit.channel.name, isOwn: false, words: words(habit))
                             Spacer()
                             Button { withAnimation(Motion.spatial) { features.habits.removeAll { $0.id == habit.id } } } label: { Image(systemName: "xmark") }
                                 .buttonStyle(MaterialButton(look: .plain, height: 36, icon: true))
