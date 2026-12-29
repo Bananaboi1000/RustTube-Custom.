@@ -175,11 +175,35 @@ fn audio(all: &[Json]) -> Option<Stream> {
         .map(|(_, stream)| stream)
 }
 
+/// The address without the form YouTube chose, so that the app can ask for its own.
+fn any_form(url: &str) -> String {
+    let (start, wishes) = url.split_once('?').unwrap_or((url, ""));
+    let kept: Vec<_> = wishes
+        .split('&')
+        .filter(|w| !w.starts_with("fmt="))
+        .collect();
+    format!("{start}?{}", kept.join("&"))
+}
+
 fn caption(track: &Json) -> Option<Caption> {
     Some(Caption {
-        url: https(track.text_at("baseUrl"))?,
+        url: any_form(&https(track.text_at("baseUrl"))?),
         language: track.text_at("languageCode")?.to_owned(),
         name: track.words_at("name")?,
         automatic: track.text_at("kind") == Some("asr"),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn captions_can_be_asked_for_in_any_form() {
+        let url = "https://www.youtube.com/api/timedtext?v=a&fmt=srv3&lang=en";
+        assert_eq!(
+            any_form(url),
+            "https://www.youtube.com/api/timedtext?v=a&lang=en"
+        );
+    }
 }

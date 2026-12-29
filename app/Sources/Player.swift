@@ -101,7 +101,7 @@ final class PlayerModel: NSObject {
             isOpen = true
             return
         }
-        if let item { before = (before + [item]).suffix(30) }
+        if let item { before = Array((before + [item]).suffix(30)) }
         start(new, isOpen: true)
     }
 
@@ -278,6 +278,7 @@ final class PlayerModel: NSObject {
 
     func toggle() {
         if hasEnded {
+            kept = []
             seek(to: 0)
             player.playImmediately(atRate: speed)
         } else if player.timeControlStatus == .paused {
@@ -288,6 +289,8 @@ final class PlayerModel: NSObject {
     }
 
     func seek(to time: Double) {
+        // Whoever goes back doesn't want the next video yet.
+        if upNext != nil { stayHere() }
         let time = min(max(time, 0), max(length - 0.2, 0))
         seconds = time
         hasEnded = false
@@ -423,6 +426,7 @@ final class PlayerModel: NSObject {
     private func finish() {
         report(isLast: true)
         if loops, sleep != .end {
+            kept = []
             seek(to: 0)
             player.playImmediately(atRate: speed)
             return
@@ -443,7 +447,7 @@ final class PlayerModel: NSObject {
 
     func playNext() {
         guard let next, let item else { return }
-        before = (before + [item]).suffix(30)
+        before = Array((before + [item]).suffix(30))
         start(next, isOpen: isOpen)
     }
 

@@ -94,7 +94,8 @@ jobs:
   handout:
     name: Test files
     needs: app
-    if: always() && github.event.pull_request.head.repo.fork != true
+    # Also when the pictures failed, but not when someone stopped the build.
+    if: ${{ !cancelled() && github.event.pull_request.head.repo.fork != true }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -107,7 +108,7 @@ jobs:
         with:
           path: files
       - run: |
-          find files -type f
+          mkdir -p files && find files -type f
           if [ -d files/pictures ]; then (cd files/pictures && zip -qr ../../pictures.zip .); fi
           gh release view test-build > /dev/null 2>&1 || gh release create test-build --draft --title "Test build" --notes "The newest build of a pull request, for trying."
           find . -maxdepth 3 \( -name '*.ipa' -o -name '*.tar.gz' -o -name pictures.zip \) -print0 | xargs -0 -r gh release upload test-build --clobber

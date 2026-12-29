@@ -17,7 +17,7 @@ Unofficial. Not connected to YouTube or Google.
 - **Less tracking:** no usage reports, no ad tracking, no cookies. [What YouTube still sees](docs/DESIGN.md#privacy)
 - Up to 4K where the phone can decode it, quality and speed, double tap to jump, Hide Shorts
 
-- Everything useful from the YouTube tweaks, in one: [the list](docs/FEATURES.md)
+- Skips sponsors, shows dislikes, plays a queue, stops by itself at night. [What else is planned](docs/FEATURES.md)
 
 There are no comments, downloads or notifications yet.
 

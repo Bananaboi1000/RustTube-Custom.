@@ -1,6 +1,7 @@
 // The video, its controls and the page below. Pulled down, all of it shrinks into
 // a small player above the bar at the bottom and keeps playing.
 
+import AVFoundation
 import MediaPlayer
 import SwiftUI
 
@@ -49,7 +50,7 @@ struct WatchScreen: View {
                 PlayerPicture()
                 if openness == 1 {
                     // A video is dark in light mode, too, so it always gets the bright colors.
-                    Controls(isWide: isWide, insets: insets, minimize: { set(false) })
+                    Controls(isWide: isWide, width: size.width, insets: insets, minimize: { set(false) })
                         .environment(\.palette, ThemeStore.shared.dark)
                 }
             }
@@ -104,7 +105,8 @@ struct WatchScreen: View {
             }
             .onEnded { touch in
                 if isWide {
-                    if touch.translation.height > 60 { Turning.to(.portrait) }
+                    let isFree = !Edges.has(touch.startLocation.x, of: size.width)
+                    if isFree, touch.translation.height > 60 { Turning.to(.portrait) }
                     return
                 }
                 // Where the finger was going counts more than where it stopped.
@@ -112,6 +114,12 @@ struct WatchScreen: View {
                 set(model.isOpen ? end < size.height * 0.25 : end < -40)
             }
     }
+}
+
+/// In full screen, the outer parts are for brightness and volume. Only the middle
+/// is for leaving, so that one swipe never does both.
+private enum Edges {
+    static func has(_ x: CGFloat, of width: CGFloat) -> Bool { x < width * 0.3 || x > width * 0.7 }
 }
 
 /// Turns the screen without anyone turning the phone.
@@ -163,6 +171,7 @@ private struct SmallControls: View {
 
 private struct Controls: View {
     var isWide: Bool
+    var width: CGFloat
     var insets: EdgeInsets
     var minimize: () -> Void
     @State private var model = PlayerModel.shared
@@ -172,6 +181,8 @@ private struct Controls: View {
     @State private var jump: Jump?
     @State private var level: Level?
     @State private var levelBefore = 0.0
+    /// Goes back by itself, also when iOS interrupts the touch.
+    @GestureState private var isHolding = false
     @Environment(\.palette) private var palette
 
     /// A double tap on one side, and how many seconds came together there.
@@ -246,7 +257,11 @@ private struct Controls: View {
             if let next = model.upNext { UpNext(item: next) } else { answers }
         }
         .onAppear(perform: hideLater)
-        .onDisappear { hiding?.cancel() }
+        .onDisappear {
+            hiding?.cancel()
+            model.hold(false)
+        }
+        .onChange(of: isHolding) { model.hold(isHolding) }
         .onChange(of: model.isPlaying) { hideLater() }
     }
 
@@ -271,8 +286,9 @@ private struct Controls: View {
             .gesture(
                 LongPressGesture(minimumDuration: 0.35)
                     .sequenced(before: DragGesture(minimumDistance: 0))
-                    .onChanged { if case .second(true, _) = $0 { model.hold(true) } }
-                    .onEnded { _ in model.hold(false) }
+                    .updating($isHolding) { touch, isHolding, _ in
+                        if case .second(true, _) = touch { isHolding = true }
+                    }
             )
             .simultaneousGesture(isWide ? slide(isForward) : nil)
             .accessibilityHidden(true)
@@ -280,8 +296,9 @@ private struct Controls: View {
 
     /// In full screen: up and down on the left for brightness, on the right for volume.
     private func slide(_ isVolume: Bool) -> some Gesture {
-        DragGesture(minimumDistance: 16)
+        DragGesture(minimumDistance: 16, coordinateSpace: .global)
             .onChanged { touch in
+                guard Edges.has(touch.startLocation.x, of: width) else { return }
                 guard abs(touch.translation.height) > abs(touch.translation.width), !model.isHeld else { return }
                 if level == nil { levelBefore = isVolume ? Volume.now : UIScreen.main.brightness }
                 let value = min(max(levelBefore - touch.translation.height / 220, 0), 1)
@@ -367,8 +384,20 @@ private struct Controls: View {
             } label: {
                 Image(systemName: "gearshape.fill").font(.system(size: 18, weight: .semibold)).frame(width: 44, height: 44)
             }
-            .accessibilityLabel("Quality and speed")
+            .accessibilityLabel("Playback settings")
         }
+    }
+
+    private var marks: [WavyBar.Mark] {
+        guard model.length > 0 else { return [] }
+        return model.parts.map { part in
+            WavyBar.Mark(start: part.start / model.length, end: part.end / model.length, color: SkipKind.color(of: part.category))
+        }
+    }
+
+    private var gaps: [Double] {
+        guard model.length > 0, let chapters = model.page?.chapters else { return [] }
+        return chapters.dropFirst().map { $0.start / model.length }
     }
 
     private var bottom: some View {
@@ -387,10 +416,8 @@ private struct Controls: View {
                 WavyBar(
                     value: model.length > 0 ? min(model.seconds / model.length, 1) : 0,
                     isPlaying: model.isPlaying && !model.isWaiting,
-                    marks: model.length > 0 ? model.parts.map {
-                        .init(start: $0.start / model.length, end: $0.end / model.length, color: SkipKind.color(of: $0.category))
-                    } : [],
-                    gaps: model.length > 0 ? (model.page?.chapters ?? []).dropFirst().map { $0.start / model.length } : [],
+                    marks: marks,
+                    gaps: gaps,
                     seek: { model.seek(to: $0 * model.length) },
                     dragged: {
                         dragged = $0

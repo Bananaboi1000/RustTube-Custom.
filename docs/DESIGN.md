@@ -51,6 +51,7 @@ The core never touches the network or the disk. It turns questions into requests
 - Phones that can decode AV1 get it: the same picture with less data.
 - Pictures are made small and decoded away from the main thread.
 - Nothing is loaded for ads, reports or tracking.
+- Two others are asked, and both can be turned off: SponsorBlock gets four letters of a scrambled video id, Return YouTube Dislike gets the video id.
 
 How it compares with YouTube's own app was not measured yet.
 
@@ -81,4 +82,4 @@ No code was copied from them. RustTube is GPL-3.0, like Opaline and the extensio
 
 - Comments, posting, downloads, Shorts as a feed of their own, notifications.
 - Videos made for kids and videos with an age limit may not play.
-- YouTube refuses videos to data centers, so tests on GitHub can't play one.
+- YouTube refuses videos to many data centers, so tests on GitHub can't play one. A cloud iPhone could, on 2026-12-29.
