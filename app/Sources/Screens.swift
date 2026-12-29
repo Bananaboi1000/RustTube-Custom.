@@ -144,7 +144,8 @@ struct HomeScreen: View {
 
     var body: some View {
         FeedList(
-            feed: store.list.feed, isLoading: store.list.isLoading, problem: store.list.problem,
+            // Loading from the first moment on, so that the page is never just empty.
+            feed: store.list.feed, isLoading: store.list.problem == nil, problem: store.list.problem,
             retry: { store.load() }, more: { store.more() }
         ) {
             VStack(alignment: .leading, spacing: 14) {

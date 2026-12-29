@@ -188,8 +188,7 @@ struct FeedList<Top: View>: View {
                             shelf(block)
                         }
                     }
-                    // Also in the moment before loading starts, so that a page is never just empty.
-                    if feed.isEmpty {
+                    if feed.isEmpty, isLoading || problem != nil {
                         Waiting(problem: problem, retry: retry)
                     } else if feed.more != nil, !feed.isEmpty {
                         Loader(size: 36).frame(maxWidth: .infinity).padding(.vertical, 8)
