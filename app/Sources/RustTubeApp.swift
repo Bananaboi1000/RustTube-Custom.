@@ -48,6 +48,7 @@ private struct Themed: ViewModifier {
         content
             .environment(\.palette, palette)
             .environment(\.isGlass, theme.style == .glass)
+            .environment(\.frost, theme.frost)
             .tint(palette[.primary])
             .preferredColorScheme(theme.mode == .system ? nil : theme.mode == .dark || isBright ? .dark : .light)
     }

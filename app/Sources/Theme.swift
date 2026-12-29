@@ -78,6 +78,8 @@ final class ThemeStore {
     var video: String { didSet { save(video, "video"); if color == "video" { paint() } } }
     var mode: Mode { didSet { save(mode.rawValue, "mode") } }
     var style: Style { didSet { save(style.rawValue, "style") } }
+    /// How frosted the glass is: 0 is clear, 1 hides nearly everything behind it.
+    var frost: Double { didSet { UserDefaults.standard.set(frost, forKey: "frost") } }
     var movement: Movement { didSet { save(movement.rawValue, "movement") } }
 
     /// What the core answers.
@@ -95,6 +97,7 @@ final class ThemeStore {
         custom = saved.string(forKey: "custom") ?? "#00897b"
         video = saved.string(forKey: "video") ?? "#4285f4"
         style = saved.string(forKey: "style").flatMap(Style.init) ?? .material
+        frost = saved.object(forKey: "frost") as? Double ?? 0.3
         mode = saved.string(forKey: "mode").flatMap(Mode.init) ?? .system
         movement = saved.string(forKey: "movement").flatMap(Movement.init) ?? .expressive
         light = Self.first.light

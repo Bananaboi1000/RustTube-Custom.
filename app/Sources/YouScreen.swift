@@ -184,6 +184,15 @@ struct LookPage: View {
         Page(title: "Look") {
             Rows(title: "Theme") {
                 segments([(.material, "Material"), (.glass, "Liquid Glass")], $theme.style)
+                if theme.style == .glass {
+                    HStack(spacing: 14) {
+                        Text("Clear").font(.small).foregroundStyle(palette[.onSurfaceVariant])
+                        Slider(value: $theme.frost, in: 0...1).tint(palette[.primary]).accessibilityLabel("How frosted the glass is")
+                        Text("Frosted").font(.small).foregroundStyle(palette[.onSurfaceVariant])
+                    }
+                    .row(palette)
+                    .transition(.opacity)
+                }
             }
             if #unavailable(iOS 26) {
                 Text("Real Liquid Glass needs iOS 26 or newer. This iPhone shows frosted glass.")
