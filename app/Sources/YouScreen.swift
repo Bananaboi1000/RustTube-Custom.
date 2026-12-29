@@ -259,6 +259,10 @@ struct LookPage: View {
             if !isMoving { theme.custom = Self.hex(hue) }
         }
         .tint(Color(hue: hue, saturation: 0.75, brightness: 0.8))
+        .onAppear {
+            var now: CGFloat = 0
+            if UIColor(Color(hex: theme.custom)).getHue(&now, saturation: nil, brightness: nil, alpha: nil) { hue = now }
+        }
         .accessibilityLabel("Your own color")
     }
 
@@ -312,7 +316,14 @@ struct PrivacyPage: View {
                 .toggleStyle(MaterialSwitch())
                 .row(palette)
             }
-            .onChange(of: keepsWatched) { _, keeps in Watched.isKept = keeps }
+            .onChange(of: keepsWatched) { _, keeps in
+                Watched.isKept = keeps
+                guard !keeps, !account.isSignedIn else { return }
+                // What was recommended because of them goes, too.
+                HomeStore.forgetSaved()
+                HomeStore.shared.load()
+                Task { await Pictures.shared.forget() }
+            }
             Rows(title: "Never sent") {
                 fact("Reports about how you use the app", "YouTube's own app reports what you tap, scroll past and look at. RustTube has no such reports.")
                 fact("Ads and ad tracking", "Ads are never asked for, so nobody measures whether you saw one.")
@@ -321,11 +332,15 @@ struct PrivacyPage: View {
             }
             Rows(title: "Someone else who is asked") {
                 fact("Return YouTube Dislike", "Counts the dislikes. It gets the id of each video you open, but not your name. You can turn it off under Watching.")
+                if Door.shared.name != nil {
+                    fact("SponsorBlock", "Belongs to the tweak you added. It gets four letters of a scrambled video id, so it can't tell what you watch, and sees your internet address. You can turn it off in the tweak's settings.")
+                }
                 fact("GitHub", "Is asked once a day whether there is a new version. It sees your internet address, as every website does. You can turn it off under Updates.")
             }
             Rows(title: "Good to know") {
                 fact("Where you stopped", "Kept on this iPhone for up to 100 videos. With an account and a watch history YouTube knows it, too, so that you can go on in either app. You can turn it off under Watching.")
                 fact("What stays on this iPhone", "Folders, hidden words, channels without spoilers and what is remembered for a channel. Second captions are translated by iOS, and the recap is written on the iPhone itself.")
+                fact("Pictures", "Thumbnails are kept for a while so that lists load quickly. Signing out empties them.")
                 fact("What YouTube still sees", "Your internet address, as every website does, and with an account what you like, subscribe to and watch. Return YouTube Dislike sees your internet address, too.")
             }
         }

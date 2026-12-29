@@ -133,6 +133,8 @@ private struct FolderSheet: View {
     private func load() async {
         isLoading = true
         defer { isLoading = false }
+        // Also those someone isn't subscribed to anymore, or nobody could take them out.
+        if channels.isEmpty { channels = folder.channels }
         do {
             let key = try await Account.shared.key()
             var feed = try await YouTube.shared.mine("channels", key: key)

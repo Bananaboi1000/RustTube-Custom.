@@ -33,6 +33,12 @@ actor Pictures {
         address.flatMap { ready.object(forKey: name($0, width) as NSString) }
     }
 
+    /// With the account, or what was watched here, the pictures go, too.
+    func forget() {
+        session.configuration.urlCache?.removeAllCachedResponses()
+        Self.ready.removeAllObjects()
+    }
+
     /// `width` is in pixels.
     func picture(_ address: String, width: CGFloat) async -> UIImage? {
         if let image = Self.atHand(address, width: width) { return image }
@@ -88,8 +94,10 @@ struct Picture: View {
             }
             .clipped()
             .task(id: address) {
-                if image != nil { image = nil }
-                guard let address, Pictures.atHand(address, width: width * scale) == nil else { return }
+                // Held here as well: iOS empties the common store when it likes.
+                let ready = Pictures.atHand(address, width: width * scale)
+                if image !== ready { image = ready }
+                guard let address, image == nil else { return }
                 let loaded = await Pictures.shared.picture(address, width: width * scale)
                 if !Task.isCancelled { withAnimation(.easeOut(duration: 0.18)) { image = loaded } }
             }

@@ -51,12 +51,15 @@ struct WatchScreen: View {
             ZStack {
                 Color.black
                 // Known already, so there is something to see at once.
-                if !model.hasPicture, !model.hadPicture, let picture = model.item?.thumbnail { Picture(address: picture, width: size.width - 32) }
+                if !model.hasPicture, !model.hadPicture, let item = model.item, let picture = item.thumbnail {
+                    Picture(address: picture, width: size.width - 32).hidden(from: item)
+                }
                 PlayerPicture()
                 if openness == 1 {
                     // A video is dark in light mode, too, so it always gets the bright colors.
                     Controls(isWide: isWide, width: size.width, insets: insets, minimize: { set(false) })
                         .environment(\.palette, ThemeStore.shared.dark)
+                        .environment(\.colorScheme, .dark)
                 }
             }
             .frame(width: video.width, height: video.height)
@@ -105,6 +108,8 @@ struct WatchScreen: View {
             Turning.askAgain()
             Turning.follow(false)
         }
+        // Here and not on the controls: those go away while the player is small.
+        .modifier(Translating())
         .statusBarHidden(isWide && openness == 1)
         .persistentSystemOverlays(isWide && openness == 1 ? .hidden : .automatic)
     }
@@ -238,7 +243,7 @@ private struct SmallProgress: View {
     var body: some View {
         GeometryReader { area in
             Capsule().fill(palette[.primary])
-                .frame(width: area.size.width * (model.length > 0 ? model.seconds / model.length : 0), height: 3)
+                .frame(width: area.size.width * (model.length > 0 && !Features.shared.isSecret(model.item) ? min(model.seconds / model.length, 1) : 0), height: 3)
                 .frame(maxHeight: .infinity, alignment: .bottom)
         }
     }
@@ -256,6 +261,7 @@ private struct CaptionLine: View {
             let hasTwo = !Features.shared.second.isEmpty
             VStack(spacing: 3) {
                 if let first { Text(first.words).font(.google(isWide ? 20 : 15, .medium)) }
+                if model.secondFailed, isRaised { Text("Couldn't translate the captions").font(.google(12, .medium)).foregroundStyle(.white.opacity(0.75)) }
                 if let second { Text(second.words).font(.google(isWide ? 17 : 13, .medium)).foregroundStyle(.white.opacity(0.75)) }
             }
             .multilineTextAlignment(.center)
@@ -422,7 +428,6 @@ private struct Controls: View {
             hiding?.cancel()
             model.hold(false)
         }
-        .modifier(Translating())
         .onChange(of: isHolding) { model.hold(isHolding) }
         .onChange(of: model.isPlaying) { hideLater() }
     }
@@ -701,6 +706,7 @@ private struct WatchPage: View {
     @State private var model = PlayerModel.shared
     @State private var features = Features.shared
     @State private var isUnfolded = false
+    @AppStorage("hidesShorts") private var hidesShorts = false
     @Environment(\.palette) private var palette
 
     private var isSecret: Bool { features.isSecret(model.item) }
@@ -716,19 +722,21 @@ private struct WatchPage: View {
                 if let channel = model.item?.channel { ChannelLine(channel: channel, subscribers: model.page?.subscribers) }
                 Actions()
                 if isSecret {
-                    Button { if let item = model.item { withAnimation(Motion.spatial) { features.reveal(item) } } } label: {
+                    Button { if let item = model.item { withAnimation(Motion.spatial) { features.reveal(item) }
+                        model.updateLockScreen()
+                    } } label: {
                         Label("Show title, length and comments", systemImage: "eye")
                     }
                     .buttonStyle(MaterialButton())
                 } else {
-                    if features.isOn(.recap), model.resumed != nil, !model.captions.isEmpty, Recap.isPossible { RecapCard().id(model.item?.id) }
+                    if features.isOn(.recap), model.resumed != nil, !model.captions.isEmpty, Recap.isPossible { RecapCard() }
                     about
                     if let video = model.item?.id, let token = model.page?.comments { CommentsCard(video: video, token: token) }
                     if features.isOn(.find), !model.captions.isEmpty { TalkCard() }
                 }
                 Coming(isSecret: isSecret)
                 if let page = model.page {
-                    ForEach(page.next.blocks.flatMap(\.items).filter { !features.hides($0) }) { item in SmallCard(item: item) }
+                    ForEach(page.next.blocks.flatMap(\.items).filter { !features.hides($0) && !(hidesShorts && $0.kind == .short) }) { item in SmallCard(item: item) }
                 } else if let problem = model.pageProblem {
                     Text(problem).font(.words).foregroundStyle(palette[.onSurfaceVariant])
                 } else {

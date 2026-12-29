@@ -9,7 +9,7 @@ struct RustTubeApp: App {
     @UIApplicationDelegateAdaptor private var delegate: AppDelegate
 
     var body: some Scene {
-        WindowGroup { Main().themed() }
+        WindowGroup { Main().modifier(Themed(isWindow: true)) }
     }
 }
 
@@ -34,6 +34,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 }
 
 private struct Themed: ViewModifier {
+    /// Not one of the sheets.
+    var isWindow = false
     @State private var theme = ThemeStore.shared
     @State private var model = PlayerModel.shared
     @State private var router = Router.shared
@@ -44,9 +46,11 @@ private struct Themed: ViewModifier {
         let palette = isDark ? theme.dark : theme.light
         // The clock is above a black video then, so its letters have to be bright.
         // Left to itself, iOS sees to that on its own.
-        let isBright = theme.mode == .light && (model.item != nil && model.isOpen || router.tab == .shorts || router.paths[router.tab]?.last == .shorts)
+        let isBright = isWindow && theme.mode == .light && (model.item != nil && model.isOpen || router.tab == .shorts || router.paths[router.tab]?.last == .shorts)
         content
             .environment(\.palette, palette)
+            // Glass and icons go by this, and it has to fit to the colors.
+            .environment(\.colorScheme, isDark ? .dark : .light)
             .environment(\.isGlass, theme.style == .glass)
             .environment(\.frost, theme.frost)
             .tint(palette[.primary])

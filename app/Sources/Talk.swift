@@ -22,12 +22,12 @@ struct Translating: ViewModifier {
                 // They come one after the other, so the first ones are there at once.
                 for try await answer in session.translate(batch: wishes) {
                     guard let place = answer.clientIdentifier.flatMap({ Int($0) }), lines.indices.contains(place) else { continue }
-                    var line = lines[place]
-                    line.words = answer.targetText
+                    let old = lines[place]
+                    let line = Line(start: old.start, end: old.end, spoken: old.spoken, words: answer.targetText)
                     await MainActor.run { model.hear(translated: line) }
                 }
             } catch {
-                await MainActor.run { model.failTranslating() }
+                if !Task.isCancelled { await MainActor.run { model.failTranslating() } }
             }
         }
     }
@@ -159,8 +159,10 @@ enum Recap {
         guard #available(iOS 26, *) else { return nil }
         let said = lines.filter { $0.start < seconds }.map { $0.words.replacingOccurrences(of: "\n", with: " ") }.joined(separator: " ")
         // The model only takes a few pages, and what came last matters most.
-        let part = String(said.suffix(7000))
-        guard part.count > 200 else { return nil }
+        // Japanese, Chinese and Korean take about three times the room for each letter.
+        let isDense = said.unicodeScalars.suffix(400).filter { $0.value > 0x2E80 }.count > 120
+        let part = String(said.suffix(isDense ? 2300 : 7000))
+        guard part.count > (isDense ? 70 : 200) else { return nil }
         let language = Locale.current.localizedString(forLanguageCode: Locale.preferredLanguages.first ?? "en") ?? "English"
         let session = LanguageModelSession(instructions: """
             You help someone go on with a video they stopped. From the captions, say what it was about so far, \
@@ -175,22 +177,20 @@ enum Recap {
 
 struct RecapCard: View {
     @State private var model = PlayerModel.shared
-    @State private var words: String?
     @State private var isWriting = false
-    @State private var isOver = false
     @Environment(\.palette) private var palette
 
     var body: some View {
-        if let place = model.resumed, !isOver {
+        if let place = model.resumed, !model.isRecapClosed {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Label("Where was I?", systemImage: "sparkles").font(.label).foregroundStyle(palette[.primary])
                     Spacer()
-                    Button { withAnimation(Motion.spatial) { isOver = true } } label: { Image(systemName: "xmark") }
+                    Button { withAnimation(Motion.spatial) { model.isRecapClosed = true } } label: { Image(systemName: "xmark") }
                         .buttonStyle(MaterialButton(look: .plain, height: 32, icon: true))
                         .accessibilityLabel("Close")
                 }
-                if let words {
+                if let words = model.recap {
                     Text(words).font(.words).foregroundStyle(palette[.onSurface]).textSelection(.enabled)
                 } else {
                     Text("You stopped at \(clock(place)). Get a short recap of what came before.")
@@ -208,13 +208,14 @@ struct RecapCard: View {
     }
 
     private func write(until place: Double) {
-        let title = model.item?.title ?? ""
+        guard let item = model.item else { return }
         isWriting = true
         Task {
             let lines = await model.talk()
-            let recap = await Recap.write(lines, until: place, title: title)
+            let recap = await Recap.write(lines, until: place, title: item.title)
             withAnimation(Motion.spatial) {
-                words = recap ?? "That didn't work for this video. It may have no captions, or your iPhone's model is busy."
+                guard model.item?.id == item.id else { return isWriting = false }
+                model.recap = recap ?? "That didn't work for this video. It may have no captions, or your iPhone's model is busy."
                 isWriting = false
             }
         }

@@ -121,12 +121,13 @@ final class Places {
                 asked = .distantPast
                 return
             }
+            guard Account.shared.isSignedIn else { return }
             history = feed.blocks.flatMap(\.items).filter { $0.kind == .video && !$0.live }
         }
     }
 
     func hear(_ feed: Feed) {
-        guard Watching.shared.goesOn else { return }
+        guard Watching.shared.goesOn, Account.shared.isSignedIn else { return }
         var new = told
         for item in feed.blocks.flatMap(\.items) {
             if let watched = item.watched { new[item.id] = Told(share: Double(watched) / 100) }
@@ -135,7 +136,7 @@ final class Places {
     }
 
     /// It takes YouTube a moment to hear from this phone. Until then the phone knows better.
-    func isFresh(_ video: String) -> Bool { all[video].map { -$0.when.timeIntervalSinceNow < 300 } ?? false }
+    func isFresh(_ video: String) -> Bool { all[video].map { abs($0.when.timeIntervalSinceNow) < 300 } ?? false }
 
     /// What YouTube says, if it is news.
     private func news(of video: String) -> Told? {

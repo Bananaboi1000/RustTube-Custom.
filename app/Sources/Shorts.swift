@@ -221,7 +221,7 @@ final class ShortsModel {
 
     private func report() {
         let seconds = player.currentTime().seconds
-        guard let asking, seconds.isFinite, seconds > 1 else { return }
+        guard let asking, Account.shared.keepsHistory, seconds.isFinite, seconds > 1 else { return }
         let play = play
         Task {
             guard let addresses = await asking.value, let key = try? await Account.shared.key() else { return }
@@ -293,10 +293,13 @@ struct ShortsScreen: View {
         .background(Color.black.ignoresSafeArea())
         // A video is dark in light mode, too.
         .environment(\.palette, ThemeStore.shared.dark)
+        .environment(\.colorScheme, .dark)
         .onChange(of: isActive, initial: true) {
             // The other screen may have gone on.
             if isActive, let playing = model.item?.id { current = playing }
             model.set(active: isActive, by: id)
+            // The list may have come while another tab was open.
+            if isActive { model.open(current) }
         }
         .onDisappear { model.set(active: false, by: id) }
         .onChange(of: model.items.isEmpty, initial: true) { if model.items.isEmpty { model.more() } }
@@ -331,7 +334,7 @@ private struct ShortPage: View {
         ZStack {
             Color.black
             Group {
-                if !(isCurrent && model.hasPicture) { Picture(address: item.thumbnail, width: width) }
+                if !(isCurrent && model.hasPicture) { Picture(address: item.thumbnail, width: width * 2) }
                 if isCurrent { ShortPicture() }
             }
             .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 28, bottomTrailingRadius: 28, style: .continuous))
@@ -400,7 +403,9 @@ private struct ShortPage: View {
                     }
                 }
             }
-            Text(page?.title ?? item.title).font(.words).lineLimit(2)
+            Text(Features.shared.isOn(.spoilers) && Features.shared.isSecret(page?.channel ?? item.channel) ? "Title hidden, no spoilers" : page?.title ?? item.title)
+                .font(.words)
+                .lineLimit(2)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

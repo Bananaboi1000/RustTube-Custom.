@@ -14,6 +14,7 @@ The button "Publish" on GitHub shows the part of the current version.
 - "Where was I?", a short recap when you go on with a video (needs Apple Intelligence)
 - A slider for how clear the glass is
 - Sorted settings
+- About 50 bugs fixed: lists that stopped loading, lost places after changing the quality, videos that started by themselves, the wrong time on the lock screen, and many more
 
 ## 0.3.2
 

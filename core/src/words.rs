@@ -14,8 +14,13 @@ pub struct Line {
 
 /// Captions in YouTube's `json3` form, one after the other.
 pub fn captions(reply: &Json) -> Vec<Line> {
-    let mut lines: Vec<Line> = reply
-        .list_at("events")
+    let events = reply.list_at("events");
+    // Only captions written by a computer say when each word begins.
+    let by_computer = events
+        .iter()
+        .flat_map(|e| e.list_at("segs"))
+        .any(|s| s.at("tOffsetMs").is_some());
+    let mut lines: Vec<Line> = events
         .iter()
         .filter_map(|event| {
             let start = event.at("tStartMs")?.number()? / 1000.0;
@@ -26,16 +31,17 @@ pub fn captions(reply: &Json) -> Vec<Line> {
                 .filter_map(|s| s.text_at("utf8"))
                 .collect();
             let words = words.trim().to_owned();
-            // Only captions written by a computer say when each word begins.
-            let last = event
-                .list_at("segs")
-                .iter()
-                .filter_map(|s| Some((s.at("tOffsetMs")?.number()?, s.text_at("utf8")?)))
-                .next_back();
-            let spoken = last.map_or(start + length, |(offset, word)| {
-                let takes = 0.25 + 0.06 * word.trim().chars().count() as f64;
-                (start + offset / 1000.0 + takes).min(start + length)
+            let last = event.list_at("segs").iter().next_back().and_then(|s| {
+                let offset = s.at("tOffsetMs").and_then(Json::number).unwrap_or(0.0);
+                Some((offset, s.text_at("utf8")?))
             });
+            // "[Music]" lasts as long as it says, a word only as long as it takes.
+            let spoken = last
+                .filter(|_| by_computer && !words.ends_with(']'))
+                .map_or(start + length, |(offset, word)| {
+                    let takes = 0.25 + 0.06 * word.trim().chars().count() as f64;
+                    (start + offset / 1000.0 + takes).min(start + length)
+                });
             (!words.is_empty() && length > 0.0).then_some(Line {
                 start,
                 end: start + length,
@@ -44,11 +50,21 @@ pub fn captions(reply: &Json) -> Vec<Line> {
             })
         })
         .collect();
+    lines.sort_by(|a, b| a.start.total_cmp(&b.start));
+    // Two that start together belong together, like two people talking.
+    lines.dedup_by(|next, line| {
+        let same = (next.start - line.start).abs() < 0.01;
+        if same {
+            line.words = format!("{}\n{}", line.words, next.words);
+            line.end = line.end.max(next.end);
+            line.spoken = line.spoken.max(next.spoken);
+        }
+        same
+    });
     // Captions written by a computer overlap: each stays until the next but one.
     for i in 1..lines.len() {
         let next = lines[i].start;
         lines[i - 1].end = lines[i - 1].end.min(next);
-        lines[i - 1].spoken = lines[i - 1].spoken.min(next);
     }
     lines.retain(|l| l.end > l.start);
     lines
@@ -67,14 +83,19 @@ const LONGEST: f64 = 9.0;
 
 /// The pauses between the lines, with a little air on both sides.
 pub fn pauses(lines: &[Line]) -> Vec<Pause> {
-    lines
-        .windows(2)
-        .filter(|pair| (SHORTEST..=LONGEST).contains(&(pair[1].start - pair[0].spoken)))
-        .map(|pair| Pause {
-            start: pair[0].spoken + 0.2,
-            end: pair[1].start - 0.25,
-        })
-        .collect()
+    let mut pauses = Vec::new();
+    // Someone can go on talking while a short remark comes and goes.
+    let mut quiet_from = f64::NEG_INFINITY;
+    for pair in lines.windows(2) {
+        quiet_from = quiet_from.max(pair[0].spoken);
+        if (SHORTEST..=LONGEST).contains(&(pair[1].start - quiet_from)) {
+            pauses.push(Pause {
+                start: quiet_from + 0.2,
+                end: pair[1].start - 0.25,
+            });
+        }
+    }
+    pauses
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -151,6 +172,32 @@ mod tests {
         assert_eq!(pauses.len(), 1, "{pauses:?}");
         assert!((pauses[0].start - 2.19).abs() < 0.01, "{pauses:?}");
         assert!((pauses[0].end - 4.75).abs() < 0.01, "{pauses:?}");
+    }
+
+    #[test]
+    fn captions_that_start_together_are_both_shown() {
+        let reply = br#"{"events":[
+            {"tStartMs":9000,"dDurationMs":1000,"segs":[{"utf8":"later"}]},
+            {"tStartMs":1000,"dDurationMs":3000,"segs":[{"utf8":"- Where are you?"}]},
+            {"tStartMs":1000,"dDurationMs":2000,"segs":[{"utf8":"[door slams]"}]}
+        ]}"#;
+        let lines = captions(&read(reply).unwrap());
+        let words: Vec<_> = lines.iter().map(|l| l.words.as_str()).collect();
+        assert_eq!(words, ["- Where are you?\n[door slams]", "later"]);
+        assert_eq!(lines[0].end, 4.0);
+    }
+
+    #[test]
+    fn a_remark_in_a_long_sentence_is_no_pause() {
+        let reply = br#"{"events":[
+            {"tStartMs":0,"dDurationMs":10000,"segs":[{"utf8":"A long sentence"}]},
+            {"tStartMs":2000,"dDurationMs":1000,"segs":[{"utf8":"[laughs]"}]},
+            {"tStartMs":10000,"dDurationMs":1000,"segs":[{"utf8":"goes on"}]},
+            {"tStartMs":14000,"dDurationMs":1000,"segs":[{"utf8":"and on"}]}
+        ]}"#;
+        let pauses = pauses(&captions(&read(reply).unwrap()));
+        assert_eq!(pauses.len(), 1, "{pauses:?}");
+        assert!((pauses[0].start - 11.2).abs() < 0.01, "{pauses:?}");
     }
 
     fn page(chapters: &[(&str, u64)]) -> String {

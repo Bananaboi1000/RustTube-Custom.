@@ -5,6 +5,8 @@ import SwiftUI
 /// Opens whatever a card stands for.
 @MainActor
 private func open(_ item: Item) {
+    // Below a large video the page would open behind it.
+    if item.kind != .video { PlayerModel.shared.isOpen = false }
     switch item.kind {
     case .video: PlayerModel.shared.open(item)
     case .short:
@@ -120,7 +122,8 @@ private struct ShortCard: View {
 
     var body: some View {
         Button { open(item) } label: {
-            Picture(address: item.thumbnail, width: 150)
+            // The longer side counts, and Shorts are tall.
+            Picture(address: item.thumbnail, width: 270)
                 .frame(width: 150, height: 252)
                 .hidden(from: item)
                 .overlay {
@@ -168,6 +171,7 @@ private struct Progress: View {
 /// Videos to go on with.
 struct Unfinished: View {
     @State private var places = Places.shared
+    @ScaledMetric(relativeTo: .body) private var height: CGFloat = 92
     @Environment(\.palette) private var palette
 
     var body: some View {
@@ -186,7 +190,7 @@ struct Unfinished: View {
                     .padding(.horizontal, 16)
                 }
                 .scrollIndicators(.hidden)
-                .frame(height: 88)
+                .frame(height: height)
             }
         }
     }
@@ -221,6 +225,8 @@ struct FeedList<Top: View>: View {
     var problem: String?
     /// Leaves out videos with the words someone hides.
     var filters = false
+    /// The next part didn't come.
+    var hasStopped = false
     var retry: () -> Void
     var more: () -> Void
     @ViewBuilder var top: Top
@@ -255,7 +261,12 @@ struct FeedList<Top: View>: View {
                     if feed.isEmpty, isLoading || problem != nil {
                         Waiting(problem: problem, retry: retry)
                     } else if feed.more != nil, !feed.isEmpty {
-                        Loader(size: 36).frame(maxWidth: .infinity).padding(.vertical, 8)
+                        if hasStopped {
+                            Button("Load more", action: more).buttonStyle(MaterialButton()).frame(maxWidth: .infinity).padding(.vertical, 8)
+                        } else {
+                            // Asks by itself, too: a part can have nothing in it that is shown.
+                            Loader(size: 36).frame(maxWidth: .infinity).padding(.vertical, 8).id(feed.more).onAppear(perform: more)
+                        }
                     }
                 }
                 .padding(.bottom, bottomRoom + 16)

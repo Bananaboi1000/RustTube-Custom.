@@ -35,7 +35,7 @@ private struct Paper<Form: InsettableShape>: ViewModifier {
     @Environment(\.palette) private var palette
 
     /// Up to here Apple's clear glass, from here on its normal one with more and more behind it.
-    private static let clear = 0.2
+    private static var clear: Double { 0.2 }
 
     /// What lies behind the glass, so that less shines through.
     private var veil: Color { palette[.surfaceHigh].opacity(max(frost - 0.3, 0) / 0.7 * 0.92) }

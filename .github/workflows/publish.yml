@@ -28,21 +28,21 @@ jobs:
       - run: |
           set -euo pipefail
           version=$(awk '/MARKETING_VERSION:/ {print $2}' project.yml)
-          version_in() { python3 -c 'import plistlib, sys, zipfile; print(plistlib.loads(zipfile.ZipFile(sys.argv[1]).read("Payload/RustTube.app/Info.plist"))["CFBundleShortVersionString"])' "$1" 2> /dev/null || true; }
+          about() { python3 -c 'import plistlib, sys, zipfile; print(plistlib.loads(zipfile.ZipFile(sys.argv[1]).read("Payload/RustTube.app/Info.plist"))[sys.argv[2]])' files/RustTube.ipa "$1" 2> /dev/null || true; }
+          # Only a build of exactly these files counts. A pull request that was merged unchanged
+          # has the same ones, so main doesn't have to be built again first.
+          source=$(git rev-parse 'HEAD^{tree}')
           mkdir -p files
-          # The build of exactly this commit. The draft "test-build" can hold a newer version
-          # that is still being worked on, so it only counts when its number is the same.
-          run=$(gh api "repos/$GH_REPO/actions/workflows/build.yml/runs?head_sha=$GITHUB_SHA&event=push&status=success" --jq '.workflow_runs[0].id // empty')
-          if [ -n "$run" ]; then
-            id=$(gh api "repos/$GH_REPO/actions/runs/$run/artifacts" --jq '[.artifacts[] | select(.name == "RustTube.ipa")][0].id // empty')
-            if [ -n "$id" ]; then gh api "repos/$GH_REPO/actions/artifacts/$id/zip" > files/RustTube.ipa || true; fi
+          gh release download test-build --pattern RustTube.ipa --dir files --clobber || true
+          if [ "$(about RustTubeSource)" != "$source" ]; then
+            run=$(gh api "repos/$GH_REPO/actions/workflows/build.yml/runs?head_sha=$GITHUB_SHA&event=push&status=success" --jq '.workflow_runs[0].id // empty')
+            if [ -n "$run" ]; then
+              id=$(gh api "repos/$GH_REPO/actions/runs/$run/artifacts" --jq '[.artifacts[] | select(.name == "RustTube.ipa")][0].id // empty')
+              if [ -n "$id" ]; then gh api "repos/$GH_REPO/actions/artifacts/$id/zip" > files/RustTube.ipa || true; fi
+            fi
           fi
-          if [ "$(version_in files/RustTube.ipa)" != "$version" ]; then
-            gh release download test-build --pattern RustTube.ipa --dir files --clobber
-          fi
-          built=$(version_in files/RustTube.ipa)
-          if [ "$built" != "$version" ]; then
-            echo "::error title=Not ready yet::RustTube $version is not built yet, the newest build is $built. Nothing was changed. Try again when the build on main is done."
+          if [ "$(about RustTubeSource)" != "$source" ] || [ "$(about CFBundleShortVersionString)" != "$version" ]; then
+            echo "::error title=Not ready yet::RustTube $version is not built yet. Nothing was changed. Try again when the build is done."
             exit 1
           fi
           news=$(awk -v wanted="## $version" '/^## / {on = ($0 == wanted); next} on' NEWS.md)
@@ -53,6 +53,8 @@ jobs:
           printf 'Test version. Unofficial, not connected to YouTube or Google.\n\n**New in %s**\n%s\n' "$version" "$news" > notes.md
           title="RustTube $version (test version)"
           if gh release view feather > /dev/null 2>&1; then
+            # The source code GitHub offers there has to be the one of this version.
+            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/feather" -f sha="$GITHUB_SHA" -F force=true > /dev/null || echo "::warning::The tag could not be moved."
             gh release upload feather files/RustTube.ipa --clobber
             gh release edit feather --title "$title" --notes-file notes.md
           else

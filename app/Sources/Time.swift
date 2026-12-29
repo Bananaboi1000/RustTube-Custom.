@@ -19,8 +19,15 @@ final class TimeModel {
 
     static let choices = [10, 15, 20, 30, 45, 60, 90]
 
-    /// How long it really takes, at the usual speed.
-    var length: Double { items.compactMap(\.seconds).reduce(0, +) / Watching.shared.usualSpeed }
+    /// How long it really takes.
+    var length: Double { items.compactMap(Self.time).reduce(0, +) }
+
+    /// How long it takes at the speed its channel is played with.
+    private static func time(_ item: Item) -> Double? {
+        // One that was begun goes on where it was left.
+        let left = 1 - (Watching.shared.goesOn ? Places.shared.share(of: item.id) ?? 0 : 0)
+        return item.seconds.map { $0 * left / (Features.shared.habit(for: item.channel)?.speed ?? Watching.shared.usualSpeed) }
+    }
 
     func load() async {
         let home = videos(HomeStore.shared.list.feed)
@@ -64,8 +71,8 @@ final class TimeModel {
             var items: [Candidate]
         }
         let wish = Wish(
-            minutes: Double(minutes), speed: Watching.shared.usualSpeed, turn: turn,
-            items: all.compactMap { item in item.seconds.map { Wish.Candidate(id: item.id, seconds: $0) } }
+            minutes: Double(minutes), speed: 1, turn: turn,
+            items: all.compactMap { item in Self.time(item).map { Wish.Candidate(id: item.id, seconds: $0) } }
         )
         guard let input = try? JSONEncoder().encode(wish) else { return }
         let ids: [String] = Core.value(rt_plan, input) ?? []
