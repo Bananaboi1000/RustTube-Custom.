@@ -695,7 +695,7 @@ private struct ChannelLine: View {
     var channel: Channel
     var subscribers: String?
     @State private var account = Account.shared
-    @State private var isSubscribed = false
+    @State private var model = PlayerModel.shared
     @Environment(\.palette) private var palette
 
     var body: some View {
@@ -716,20 +716,14 @@ private struct ChannelLine: View {
             }
             .buttonStyle(Soft())
             .disabled(channel.id == nil)
-            if let id = channel.id, account.isSignedIn {
-                Button(isSubscribed ? "Subscribed" : "Subscribe") {
-                    let wanted = !isSubscribed
-                    isSubscribed = wanted
-                    Task {
-                        do {
-                            try await YouTube.shared.subscribe(to: id, wanted, key: account.key())
-                        } catch {
-                            isSubscribed = !wanted
-                        }
-                    }
-                }
-                .buttonStyle(MaterialButton(look: isSubscribed ? .tonal : .filled))
-                .sensoryFeedback(.success, trigger: isSubscribed)
+            if channel.id != nil, account.isSignedIn {
+                let isSubscribed = model.standing?.subscribed ?? false
+                Button(isSubscribed ? "Subscribed" : "Subscribe") { model.subscribe(!isSubscribed) }
+                    .buttonStyle(MaterialButton(look: isSubscribed ? .tonal : .filled))
+                    // Better nothing for a moment than something wrong
+                    .opacity(model.standing == nil ? 0 : 1)
+                    .disabled(model.standing == nil)
+                    .sensoryFeedback(.success, trigger: isSubscribed)
             }
         }
     }
@@ -738,7 +732,6 @@ private struct ChannelLine: View {
 private struct Actions: View {
     @State private var model = PlayerModel.shared
     @State private var account = Account.shared
-    @State private var opinion = "none"
 
     var body: some View {
         ScrollView(.horizontal) {
@@ -759,22 +752,12 @@ private struct Actions: View {
         }
         .scrollIndicators(.hidden)
         .scrollClipDisabled()
-        .onChange(of: model.item?.id) { opinion = "none" }
     }
 
     private func opinionButton(_ name: String, _ icon: String, _ words: String?) -> some View {
-        let isOn = opinion == name
+        let isOn = model.standing?.opinion == name
         return Button {
-            let before = opinion
-            opinion = isOn ? "none" : name
-            guard let id = model.item?.id else { return }
-            Task {
-                do {
-                    try await YouTube.shared.like(id, opinion, key: account.key())
-                } catch {
-                    opinion = before
-                }
-            }
+            model.think(isOn ? "none" : name)
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: isOn ? icon + ".fill" : icon).symbolEffect(.bounce, value: isOn)

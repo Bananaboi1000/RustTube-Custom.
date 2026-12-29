@@ -297,7 +297,7 @@ struct PrivacyPage: View {
                 fact("Reports about how you use the app", "YouTube's own app reports what you tap, scroll past and look at. RustTube has no such reports.")
                 fact("Ads and ad tracking", "Ads are never asked for, so nobody measures whether you saw one.")
                 fact("Cookies", "None are kept. YouTube gets a new visitor code each time RustTube starts.")
-                fact("Your account, where it isn't needed", "Searching and loading videos happen without your name.")
+                fact("Your account, where it isn't needed", "Searching and loading videos happen without your name. Only whether you like a video and are subscribed is asked with it, and without a history only for the channel.")
             }
             Rows(title: "Someone else who is asked") {
                 fact("Return YouTube Dislike", "Counts the dislikes. It gets the id of each video you open, but not your name. You can turn it off under Watching.")
@@ -321,8 +321,16 @@ struct AboutPage: View {
                 Image("Crab").resizable().scaledToFit().frame(width: 72).accessibilityHidden(true)
                 Explained(name: "RustTube \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")", words: "Unofficial. Not connected to YouTube or Google.")
             }
-            Rows(title: "Open source") {
-                link("Source code", "GPL-3.0, free to use and change", "https://github.com/TrapNewz/RustTube-iOS")
+            Rows(title: "On GitHub") {
+                link("RustTube", "This app. Open source, GPL-3.0", "https://github.com/TrapNewz/RustTube-iOS")
+                link("RustTube Extra", "The tweak for YouTube's own app: skips sponsors, downloads, small window and more", "https://github.com/TrapNewz/RustTube-Extra")
+            }
+            Rows(title: "Add the tweak to YouTube") {
+                link("1. Get the tweak", "Download RustTubeExtra.deb from GitHub.", "https://github.com/TrapNewz/RustTube-Extra/releases")
+                Explained(name: "2. Open Feather", words: "Import your own YouTube IPA, one without other tweaks, and start signing it.").row(palette)
+                Explained(name: "3. Add the file", words: "Choose Tweaks, add RustTubeExtra.deb, then sign and install.").row(palette)
+            }
+            Rows(title: "Thanks to") {
                 link("Opaline by verback2308", "Showed how to play videos and sign in. GPL-3.0", "https://github.com/verback2308/Opaline")
                 link("YTKACE", "Showed how to reach YouTube's streams. MIT", "https://github.com/itzzace/ytkace")
                 link("Google Sans Flex", "The font. SIL Open Font License", "https://fonts.google.com/specimen/Google+Sans+Flex")

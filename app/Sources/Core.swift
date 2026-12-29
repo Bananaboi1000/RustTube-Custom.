@@ -113,6 +113,13 @@ struct Chapter: Codable, Hashable, Sendable {
     var title: String
 }
 
+/// What the account thinks of a video and its channel.
+struct Standing: Codable, Sendable {
+    var subscribed: Bool?
+    /// "like", "dislike" or "none"
+    var opinion: String?
+}
+
 struct Votes: Codable, Sendable {
     var likes: String
     var dislikes: String

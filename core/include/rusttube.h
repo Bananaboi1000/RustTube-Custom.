@@ -24,6 +24,7 @@ RTBytes rt_history(const uint8_t *_Nullable data, size_t len);
 RTBytes rt_report(const uint8_t *_Nullable data, size_t len);
 RTBytes rt_votes(const uint8_t *_Nullable data, size_t len);
 RTBytes rt_captions(const uint8_t *_Nullable data, size_t len);
+RTBytes rt_standing(const uint8_t *_Nullable data, size_t len);
 RTBytes rt_watch(const uint8_t *_Nullable data, size_t len);
 RTBytes rt_player(const uint8_t *_Nullable data, size_t len);
 RTBytes rt_master(const uint8_t *_Nullable data, size_t len);

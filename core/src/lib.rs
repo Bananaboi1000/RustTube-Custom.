@@ -12,6 +12,7 @@ pub mod hls;
 pub mod json;
 pub mod player;
 pub mod request;
+pub mod standing;
 pub mod theme;
 pub mod votes;
 pub mod watch;
@@ -161,6 +162,10 @@ functions! {
 
     /// Captions in YouTube's `json3` form in, a list of [`words::Line`] out.
     rt_captions(input) { to(&words::captions(&json::read(input)?)) }
+
+    /// A video's or channel's page asked for with the account in,
+    /// [`standing::Standing`] out.
+    rt_standing(input) { to(&standing::standing(input)?) }
 
     /// The reply about a video's page in, [`watch::Watch`] out.
     rt_watch(input) { to(&watch::watch(&json::read(input)?)) }

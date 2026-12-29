@@ -330,6 +330,12 @@ actor YouTube {
 
     // MARK: With an account
 
+    /// Without the video only the channel is named.
+    func standing(_ video: String?, channel: String?, key: String) async -> Standing? {
+        guard let reply = try? await send(Ask(ask: "standing", video: video, channel: channel, key: key)) else { return nil }
+        return Core.value(rt_standing, reply)
+    }
+
     func like(_ video: String, _ like: String, key: String) async throws {
         _ = try await send(Ask(ask: "like", video: video, like: like, key: key))
     }

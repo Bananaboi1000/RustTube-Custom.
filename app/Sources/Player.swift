@@ -39,6 +39,8 @@ final class PlayerModel: NSObject {
     }
 
     private(set) var votes: Votes?
+    /// Nothing until YouTube has told.
+    private(set) var standing: Standing?
     private(set) var captions: [Caption] = []
     private(set) var caption: Caption?
     private var lines: [Line] = []
@@ -161,7 +163,7 @@ final class PlayerModel: NSObject {
         keepPlace(isLeaving: true)
         opening?.cancel()
         starting?.cancel()
-        (votes, upNext) = (nil, nil)
+        (votes, upNext, standing) = (nil, nil, nil)
         (captions, caption, lines, isHeld) = ([], nil, [], false)
         chapter = nil
         watchingItem = []
@@ -210,7 +212,48 @@ final class PlayerModel: NSObject {
     private func fill(_ id: String, from page: Watch) {
         guard item?.id == id else { return }
         if item?.channel?.id == nil || item?.channel?.avatar == nil { item?.channel = page.channel ?? item?.channel }
+        learnStanding(id)
         updateLockScreen()
+    }
+
+    /// The page itself is asked for without the account, so it doesn't know this.
+    private func learnStanding(_ id: String) {
+        guard Account.shared.isSignedIn, standing == nil else { return }
+        let channel = item?.channel?.id
+        Task {
+            var found: Standing?
+            if let key = try? await Account.shared.key() {
+                // Without a history YouTube doesn't get to know which video is open.
+                found = await YouTube.shared.standing(Account.shared.keepsHistory ? id : nil, channel: channel, key: key)
+            }
+            if item?.id == id, standing == nil { withAnimation(Motion.effect) { standing = found ?? Standing() } }
+        }
+    }
+
+    func subscribe(_ on: Bool) {
+        guard let channel = item?.channel?.id else { return }
+        let before = standing
+        standing = Standing(subscribed: on, opinion: before?.opinion)
+        Task {
+            do {
+                try await YouTube.shared.subscribe(to: channel, on, key: Account.shared.key())
+            } catch {
+                if item?.channel?.id == channel { standing = before }
+            }
+        }
+    }
+
+    func think(_ opinion: String) {
+        guard let id = item?.id else { return }
+        let before = standing
+        standing = Standing(subscribed: before?.subscribed, opinion: opinion)
+        Task {
+            do {
+                try await YouTube.shared.like(id, opinion, key: Account.shared.key())
+            } catch {
+                if item?.id == id { standing = before }
+            }
+        }
     }
 
     private func play(_ loaded: Loaded) {

@@ -64,6 +64,12 @@ pub enum Ask {
         channel: String,
         on: bool,
     },
+    /// Whether the account likes a video and is subscribed to its channel, see
+    /// [`crate::standing`]. Without the video only the channel is named.
+    Standing {
+        video: Option<String>,
+        channel: Option<String>,
+    },
 
     // Signing in, see [`crate::account`]
     Television,
@@ -242,6 +248,14 @@ pub fn request(ask: &Ask, place: &Place, key: Option<&str>) -> Option<Request> {
             mine(path, json!({ "channelIds": [channel] }))
         }
 
+        Ask::Standing {
+            video: Some(video), ..
+        } if is_video_id(video) => mine("next", json!({ "videoId": video })),
+        Ask::Standing {
+            video: None,
+            channel: Some(channel),
+        } if is_id(channel) => mine("browse", json!({ "browseId": channel })),
+
         Ask::Television => {
             let agent = "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version";
             Some(page("https://www.youtube.com/tv", agent))
@@ -290,6 +304,7 @@ pub fn request(ask: &Ask, place: &Place, key: Option<&str>) -> Option<Request> {
         | Ask::History { .. }
         | Ask::Like { .. }
         | Ask::Subscribe { .. }
+        | Ask::Standing { .. }
         | Ask::Script { .. } => None,
     }
 }
@@ -424,6 +439,7 @@ mod tests {
         for question in [
             r#"{"ask":"mine","page":"home"}"#.to_owned(),
             format!(r#"{{"ask":"like","video":"{VIDEO}","like":"like"}}"#),
+            format!(r#"{{"ask":"standing","video":"{VIDEO}"}}"#),
         ] {
             let request = ask(&question, Some("SECRET")).unwrap();
             assert_eq!(request.headers["Authorization"], "Bearer SECRET");
