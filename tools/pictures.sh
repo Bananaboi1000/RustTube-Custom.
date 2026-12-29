@@ -35,6 +35,7 @@ picture you 4 -mode dark -tab you
 picture look 5 -mode dark -tab you -page look -color violet
 picture watching 4 -mode dark -tab you -page watching
 picture about 4 -mode dark -tab you -page about
+picture updates 4 -mode dark -tab you -page updates
 picture privacy 4 -mode light -tab you -page privacy
 picture glass-home 6 -mode dark -style glass
 picture glass-look 5 -mode light -style glass -tab you -page look

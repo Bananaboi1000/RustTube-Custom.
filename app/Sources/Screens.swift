@@ -34,6 +34,7 @@ final class Router {
         case look
         case privacy
         case about
+        case updates
         case extra
         case shorts
     }

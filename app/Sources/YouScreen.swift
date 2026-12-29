@@ -26,6 +26,7 @@ struct YouScreen: View {
                     row("Look", "paintpalette", .look)
                     if let name = door.name { row(name, "puzzlepiece.extension", .extra) }
                     row("Privacy", "hand.raised", .privacy)
+                    row("Updates", "arrow.down.circle", .updates)
                     row("About RustTube", "info.circle", .about)
                 }
                 if account.isSignedIn {
@@ -318,6 +319,7 @@ struct PrivacyPage: View {
             }
             Rows(title: "Someone else who is asked") {
                 fact("Return YouTube Dislike", "Counts the dislikes. It gets the id of each video you open, but not your name. You can turn it off under Watching.")
+                fact("GitHub", "Only when you check for updates. It sees your internet address, as every website does.")
             }
             Rows(title: "Good to know") {
                 fact("Where you stopped", "Kept on this iPhone for up to 100 videos. With an account and a watch history YouTube knows it, too, so that you can go on in either app. You can turn it off under Watching.")
