@@ -1,0 +1,47 @@
+#!/bin/bash
+# Takes pictures of the app in a simulator: tools/pictures.sh <RustTube.app> <folder>
+set -euo pipefail
+app=$1
+out=$2
+id=com.trapnewz.rusttube
+mkdir -p "$out"
+
+phone=$(xcrun simctl list devices available -j | python3 -c '
+import json, sys
+phones = [d for r, all in json.load(sys.stdin)["devices"].items() if "iOS" in r for d in all if "iPhone" in d["name"]]
+best = [d for d in phones if "Pro Max" in d["name"]] or phones
+print(best[-1]["udid"])')
+xcrun simctl boot "$phone" || true
+xcrun simctl bootstatus "$phone" -b > /dev/null
+xcrun simctl status_bar "$phone" override --time 9:41 --batteryLevel 100 --cellularBars 4 || true
+xcrun simctl install "$phone" "$app"
+
+picture() {
+  local name=$1 wait=$2
+  shift 2
+  xcrun simctl terminate "$phone" $id 2> /dev/null || true
+  xcrun simctl launch "$phone" $id "$@" > /dev/null
+  sleep "$wait"
+  xcrun simctl io "$phone" screenshot "$out/$name.png" 2> /dev/null
+}
+
+picture home-dark 14 -mode dark
+picture home-light 8 -mode light -color green
+picture search 6 -mode dark -tab search
+picture subscriptions 5 -mode dark -tab subscriptions
+picture you 4 -mode dark -tab you
+picture look 5 -mode dark -tab you -page look -color violet
+picture privacy 4 -mode light -tab you -page privacy
+picture player 12 -mode dark -demo YES
+picture player-light 10 -mode light -color red -demo YES
+picture small-player 10 -mode dark -demo YES -small YES
+
+# A crash leaves a report behind
+reports=$(find ~/Library/Logs/DiagnosticReports -name 'RustTube*' 2> /dev/null || true)
+if [ -n "$reports" ]; then
+  cp $reports "$out/"
+  echo "The app crashed:"
+  head -c 6000 "$(echo "$reports" | head -1)"
+  exit 1
+fi
+ls "$out"

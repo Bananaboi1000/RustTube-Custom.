@@ -1,0 +1,321 @@
+// Carries the core's questions to YouTube and the replies back.
+
+import Foundation
+import RustTubeCore
+import VideoToolbox
+
+/// A question for the core, see `Ask` in core/src/request.rs.
+struct Ask: Encodable, Sendable {
+    var ask: String
+    var query: String?
+    var filter: String?
+    var token: String?
+    var id: String?
+    var params: String?
+    var video: String?
+    var visitor: String?
+    var page: String?
+    var stamp: Int?
+    var like: String?
+    var channel: String?
+    var on: Bool?
+    var url: String?
+    var app: String?
+    var device: String?
+    var secret: String?
+    var code: String?
+    var refresh: String?
+    var key: String?
+    var place = Place.here
+}
+
+struct Place: Encodable, Sendable {
+    var language: String
+    var country: String
+
+    static var here: Place {
+        let locale = Locale.current
+        return Place(
+            language: locale.language.languageCode?.identifier ?? "en",
+            country: locale.region?.identifier ?? "US"
+        )
+    }
+}
+
+enum Problem: LocalizedError {
+    case offline
+    case refused(Int)
+    case unreadable
+    case signedOut
+    case youtube(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .offline: "No connection to YouTube. Check your internet and try again."
+        case .refused(let status): "YouTube did not answer the way it should (\(status))."
+        case .unreadable: "YouTube sent something RustTube can't read. There may be a new version of RustTube."
+        case .signedOut: "Sign in to see this."
+        case .youtube(let words): words
+        }
+    }
+}
+
+/// What the phone gets for one video: the core's reading, and the reply itself
+/// for building playlists from.
+struct Loaded: Sendable {
+    var player: Player
+    var reply: Data
+}
+
+actor YouTube {
+    static let shared = YouTube()
+
+    /// The chip can decode AV1, which needs less data for the same picture.
+    static let av1 = VTIsHardwareDecodeSupported(kCMVideoCodecType_AV1)
+
+    /// Keeps no cookies and writes nothing to the disk. YouTube cannot use them
+    /// to recognize the phone.
+    private let session: URLSession = {
+        let setup = URLSessionConfiguration.ephemeral
+        setup.httpCookieStorage = nil
+        setup.httpShouldSetCookies = false
+        setup.urlCache = nil
+        setup.timeoutIntervalForRequest = 20
+        setup.waitsForConnectivity = false
+        setup.httpMaximumConnectionsPerHost = 6
+        return URLSession(configuration: setup)
+    }()
+
+    private var visitor: String?
+    private var visitorRequest: Task<String?, Never>?
+    private var pages: [String: Kept<Watch>] = [:]
+    private var players: [String: Kept<Loaded>] = [:]
+    private var stamp: Int?
+
+    /// A reply on its way or here already, so that two parts of the app never
+    /// ask for the same thing twice.
+    private struct Kept<Value: Sendable> {
+        var task: Task<Value, Error>
+        var since = Date()
+        var isFresh: Bool { -since.timeIntervalSinceNow < 3600 }
+    }
+
+    // MARK: Sending
+
+    func send(_ ask: Ask) async throws -> Data {
+        guard let question = try? JSONEncoder().encode(ask),
+              let request = Self.request(for: question)
+        else { throw ask.key == nil && ask.page != nil ? Problem.signedOut : Problem.unreadable }
+        return try await load(request)
+    }
+
+    private static func request(for question: Data) -> URLRequest? {
+        struct Wire: Decodable {
+            var url: String
+            var headers: [String: String]
+            var body: String?
+        }
+        guard let wire: Wire = Core.value(rt_request, question), let url = URL(string: wire.url) else { return nil }
+        var request = URLRequest(url: url)
+        wire.headers.forEach { request.setValue($1, forHTTPHeaderField: $0) }
+        if let body = wire.body {
+            request.httpMethod = "POST"
+            request.httpBody = Data(body.utf8)
+        }
+        return request
+    }
+
+    private func load(_ request: URLRequest, anyStatus: Bool = false) async throws -> Data {
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch let error as URLError {
+            if error.code == .cancelled { throw CancellationError() }
+            throw Problem.offline
+        }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard anyStatus || (200..<300).contains(status) else { throw Problem.refused(status) }
+        return data
+    }
+
+    /// Google answers "not yet" with an error status, and that is an answer, too.
+    func signIn(_ ask: Ask) async throws -> Data {
+        guard let question = try? JSONEncoder().encode(ask), let request = Self.request(for: question) else {
+            throw Problem.unreadable
+        }
+        return try await load(request, anyStatus: true)
+    }
+
+    /// Part of a file, for a stream's table of contents.
+    func bytes(of address: String, from first: Int, to last: Int) async throws -> Data {
+        guard let url = URL(string: address) else { throw Problem.unreadable }
+        var request = URLRequest(url: url)
+        request.setValue(Self.agent, forHTTPHeaderField: "User-Agent")
+        request.setValue("bytes=\(first)-\(last)", forHTTPHeaderField: "Range")
+        return try await load(request)
+    }
+
+    /// Belongs to the streams, see `PLAYER_AGENT` in core/src/request.rs.
+    static let agent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"
+
+    // MARK: Lists
+
+    func search(_ query: String) async throws -> Feed { try await feed(Ask(ask: "search", query: query)) }
+
+    func channel(_ id: String) async throws -> Feed {
+        // The code opens the tab with the newest videos.
+        try await feed(Ask(ask: "browse", id: id, params: "EgZ2aWRlb3PyBgQKAjoA"))
+    }
+
+    func playlist(_ id: String) async throws -> Feed { try await feed(Ask(ask: "browse", id: "VL" + id)) }
+
+    /// `kind` is `searchmore`, `browsemore`, `watchmore` or `minemore`.
+    func more(_ token: String, kind: String, key: String? = nil) async throws -> Feed {
+        try await feed(Ask(ask: kind, token: token, key: key))
+    }
+
+    func mine(_ page: String, key: String) async throws -> Feed { try await feed(Ask(ask: "mine", page: page, key: key)) }
+
+    private func feed(_ ask: Ask) async throws -> Feed {
+        let reply = try await send(ask)
+        if ask.key == nil, visitor == nil { visitor = Core.text(rt_visitor, reply) }
+        guard let feed: Feed = Core.value(ask.key == nil ? rt_feed : rt_mine, reply) else { throw Problem.unreadable }
+        return feed
+    }
+
+    func suggestions(for query: String) async -> [String] {
+        guard let reply = try? await send(Ask(ask: "suggest", query: query)) else { return [] }
+        return Core.value(rt_suggestions, reply) ?? []
+    }
+
+    /// Recommendations without an account: what YouTube would play after the
+    /// last few videos, worked out on the phone.
+    func basedOn(_ watched: [String]) async throws -> Feed {
+        let replies = await withTaskGroup(of: Data?.self) { group in
+            for video in watched.prefix(4) {
+                group.addTask { try? await self.send(Ask(ask: "watch", video: video)) }
+            }
+            return await group.reduce(into: [Data]()) { all, reply in
+                if let reply { all.append(reply) }
+            }
+        }
+        guard let list = try? JSONEncoder().encode(watched), !replies.isEmpty else { throw Problem.offline }
+        var input = Data()
+        for part in [list] + replies {
+            withUnsafeBytes(of: UInt32(part.count).bigEndian) { input.append(contentsOf: $0) }
+            input.append(part)
+        }
+        guard let feed: Feed = Core.value(rt_mix, input) else { throw Problem.unreadable }
+        return feed
+    }
+
+    // MARK: Videos
+
+    /// Starts loading before anyone asks for it, the moment a finger touches a
+    /// card. By the time it is lifted, part of the wait is over.
+    func prepare(_ video: String) {
+        _ = playerTask(video)
+        _ = pageTask(video)
+    }
+
+    func page(_ video: String) async throws -> Watch {
+        do {
+            return try await pageTask(video).value
+        } catch {
+            pages[video] = nil
+            throw error
+        }
+    }
+
+    func player(_ video: String) async throws -> Loaded {
+        do {
+            return try await playerTask(video).value
+        } catch {
+            players[video] = nil
+            throw error
+        }
+    }
+
+    /// Addresses of streams run out, so a second try has to ask again.
+    func forget(_ video: String) { players[video] = nil }
+
+    private func pageTask(_ video: String) -> Task<Watch, Error> {
+        if let kept = pages[video], kept.isFresh { return kept.task }
+        let task = Task {
+            let reply = try await send(Ask(ask: "watch", video: video))
+            guard let page: Watch = Core.value(rt_watch, reply) else { throw Problem.unreadable }
+            return page
+        }
+        pages = pages.filter { $0.value.isFresh }
+        pages[video] = Kept(task: task)
+        return task
+    }
+
+    private func playerTask(_ video: String) -> Task<Loaded, Error> {
+        if let kept = players[video], kept.isFresh { return kept.task }
+        let task = Task {
+            let reply = try await send(Ask(ask: "player", video: video, visitor: await visitorCode()))
+            guard let player: Player = Core.value(rt_player, Core.joined(["av1": Self.av1], reply)) else {
+                throw Problem.unreadable
+            }
+            if let problem = player.problem { throw Problem.youtube(problem) }
+            return Loaded(player: player, reply: reply)
+        }
+        players = players.filter { $0.value.isFresh }
+        players[video] = Kept(task: task)
+        return task
+    }
+
+    /// YouTube hands every visitor a code. RustTube asks for a new one each time
+    /// it starts and never with the account.
+    func visitorCode() async -> String? {
+        if let visitor { return visitor }
+        let request = visitorRequest ?? Task {
+            guard let reply = try? await send(Ask(ask: "browse", id: "FEwhat_to_watch")) else { return nil }
+            return Core.text(rt_visitor, reply)
+        }
+        visitorRequest = request
+        let code = await request.value
+        visitor = visitor ?? code
+        if code == nil { visitorRequest = nil }
+        return visitor
+    }
+
+    // MARK: With an account
+
+    func like(_ video: String, _ like: String, key: String) async throws {
+        _ = try await send(Ask(ask: "like", video: video, like: like, key: key))
+    }
+
+    func subscribe(to channel: String, _ on: Bool, key: String) async throws {
+        _ = try await send(Ask(ask: "subscribe", channel: channel, on: on, key: key))
+    }
+
+    func historyAddresses(_ video: String, key: String) async -> HistoryAddresses? {
+        if stamp == nil, let front = try? await send(Ask(ask: "front")) {
+            stamp = Core.text(rt_stamp, front).flatMap { Int($0) }
+        }
+        guard let stamp, let reply = try? await send(Ask(ask: "history", video: video, stamp: stamp, key: key)) else {
+            return nil
+        }
+        return Core.value(rt_history, reply)
+    }
+
+    /// One of the two reports that put a video into the account's history.
+    func report(_ address: String, play: String, seconds: Double, started: Bool, key: String) async {
+        struct Report: Encodable {
+            var address: String
+            var play: String
+            var seconds: Double
+            var started: Bool
+        }
+        let report = Report(address: address, play: play, seconds: seconds, started: started)
+        guard let input = try? JSONEncoder().encode(report),
+              let url = Core.text(rt_report, input).flatMap({ URL(string: $0) })
+        else { return }
+        var request = URLRequest(url: url)
+        request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        _ = try? await load(request)
+    }
+}

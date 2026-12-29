@@ -1,0 +1,407 @@
+// Home, search, subscriptions, a channel and a playlist.
+
+import Observation
+import SwiftUI
+
+/// Where the person is in the app.
+@MainActor @Observable
+final class Router {
+    static let shared = Router()
+
+    enum Tab: String, CaseIterable {
+        case home, search, subscriptions, you
+
+        var name: String { rawValue.capitalized }
+        var icon: String {
+            switch self {
+            case .home: "house"
+            case .search: "magnifyingglass"
+            case .subscriptions: "play.square.stack"
+            case .you: "person.crop.circle"
+            }
+        }
+        /// The icon while the tab is open. The magnifying glass has no filled one.
+        var filled: String { self == .search ? icon : icon + ".fill" }
+    }
+
+    enum Place: Hashable {
+        case channel(Channel)
+        case playlist(Item)
+        case history
+        case channels
+        case look
+        case privacy
+        case about
+    }
+
+    var tab = Tab.home
+    var paths: [Tab: [Place]] = [:]
+
+    func show(_ place: Place) { paths[tab, default: []].append(place) }
+
+    /// A second tap on a tab goes back to its start.
+    func open(_ tab: Tab) {
+        if self.tab == tab { paths[tab] = [] } else { self.tab = tab }
+    }
+}
+
+/// A list from YouTube, and everything that can happen while it loads.
+@MainActor @Observable
+final class ListModel {
+    var feed = Feed()
+    private(set) var isLoading = false
+    private(set) var problem: String?
+    @ObservationIgnored private var loading: Task<Void, Never>?
+    @ObservationIgnored private var isLoadingMore = false
+
+    /// `keeps` leaves what is there until the new list has come.
+    func load(keeps: Bool = false, _ work: @escaping () async throws -> Feed) {
+        loading?.cancel()
+        if !keeps { feed = Feed() }
+        isLoading = true
+        problem = nil
+        loading = Task {
+            do {
+                let new = try await work()
+                try Task.checkCancellation()
+                feed = new
+                if new.isEmpty { problem = "Nothing here." }
+            } catch is CancellationError {
+                return
+            } catch {
+                problem = error.localizedDescription
+            }
+            isLoading = false
+        }
+    }
+
+    func wait() async { await loading?.value }
+
+    func more(kind: String, account: Bool = false) {
+        guard let token = feed.more, !isLoadingMore else { return }
+        isLoadingMore = true
+        Task {
+            defer { isLoadingMore = false }
+            let key = account ? try? await Account.shared.key() : nil
+            guard let next = try? await YouTube.shared.more(token, kind: kind, key: key), feed.more == token else { return }
+            feed.add(next)
+        }
+    }
+}
+
+// MARK: Home
+
+@MainActor @Observable
+final class HomeStore {
+    static let shared = HomeStore()
+
+    static let topics = ["Music", "Gaming", "News", "Technology", "Science", "Sports", "Cooking", "Comedy", "Animation", "Nature"]
+
+    let list = ListModel()
+    /// Nothing stands for the person's own recommendations.
+    private(set) var topic: String?
+
+    private nonisolated static let file = URL.cachesDirectory.appending(path: "home.json")
+
+    private init() {
+        // The last list is there at once, the new one follows.
+        if let data = try? Data(contentsOf: Self.file), let feed = try? JSONDecoder().decode(Feed.self, from: data) {
+            list.feed = feed
+        }
+    }
+
+    nonisolated static func forgetSaved() { try? FileManager.default.removeItem(at: file) }
+
+    var hasOwn: Bool { Account.shared.isSignedIn || !Watched.all.isEmpty }
+
+    func open(_ topic: String?) {
+        guard topic != self.topic || list.feed.isEmpty else { return }
+        self.topic = topic
+        load()
+    }
+
+    func load(keeps: Bool = false) {
+        if topic == nil, !hasOwn { topic = Self.topics[0] }
+        let topic = topic
+        list.load(keeps: keeps) {
+            if let topic { return try await YouTube.shared.search(topic) }
+            let feed = Account.shared.isSignedIn
+                ? try await YouTube.shared.mine("home", key: Account.shared.key())
+                : try await YouTube.shared.basedOn(Watched.all)
+            Task.detached(priority: .utility) { try? JSONEncoder().encode(feed).write(to: Self.file, options: .completeFileProtection) }
+            return feed
+        }
+    }
+
+    func more() { list.more(kind: topic == nil ? "minemore" : "searchmore", account: topic == nil) }
+}
+
+struct HomeScreen: View {
+    @State private var store = HomeStore.shared
+    @State private var account = Account.shared
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        FeedList(
+            feed: store.list.feed, isLoading: store.list.isLoading, problem: store.list.problem,
+            retry: { store.load() }, more: { store.more() }
+        ) {
+            VStack(alignment: .leading, spacing: 14) {
+                bar
+                chips
+                if !account.isSignedIn { SignInCard().padding(.horizontal, 16) }
+            }
+        }
+        .refreshable {
+            store.load(keeps: true)
+            await store.list.wait()
+        }
+        .task { if !store.list.isLoading { store.load(keeps: true) } }
+        .onChange(of: account.isSignedIn) {
+            store.open(nil)
+            store.load()
+        }
+    }
+
+    private var bar: some View {
+        HStack(spacing: 12) {
+            Image("Crab").resizable().scaledToFit().frame(width: 40, height: 40).accessibilityHidden(true)
+            Button { Router.shared.open(.search) } label: {
+                Label("Search YouTube", systemImage: "magnifyingglass")
+                    .font(.words)
+                    .foregroundStyle(palette[.onSurfaceVariant])
+                    .padding(.horizontal, 18)
+                    .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
+                    .background(palette[.surfaceHigh], in: Capsule())
+            }
+            .buttonStyle(Soft())
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+    }
+
+    private var chips: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                if store.hasOwn { Chip(words: "For you", isOn: store.topic == nil) { store.open(nil) } }
+                ForEach(HomeStore.topics, id: \.self) { topic in
+                    Chip(words: topic, isOn: store.topic == topic) { store.open(topic) }
+                }
+            }
+            .padding(.horizontal, 16)
+        }
+        .scrollIndicators(.hidden)
+    }
+}
+
+// MARK: Search
+
+struct SearchScreen: View {
+    @State private var list = ListModel()
+    @State private var words = ""
+    @State private var asked = ""
+    @State private var suggestions: [String] = []
+    @AppStorage("searches") private var saved = ""
+    @FocusState private var isTyping: Bool
+    @Environment(\.palette) private var palette
+    @Environment(\.bottomRoom) private var bottomRoom
+
+    /// The last searches, on this phone only.
+    private var recent: [String] { saved.split(separator: "\n").map(String.init) }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            field
+            if isTyping || asked.isEmpty { proposals } else { results }
+        }
+        .background(palette[.surface])
+        .onAppear { if asked.isEmpty { isTyping = true } }
+        .task(id: words) {
+            guard isTyping, !words.isEmpty else {
+                suggestions = []
+                return
+            }
+            // Wait for a short pause between two letters.
+            try? await Task.sleep(for: .milliseconds(120))
+            guard !Task.isCancelled else { return }
+            let new = await YouTube.shared.suggestions(for: words)
+            if !Task.isCancelled { withAnimation(Motion.spatialFast) { suggestions = new } }
+        }
+    }
+
+    private var field: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "magnifyingglass").foregroundStyle(palette[.onSurfaceVariant])
+            TextField("Search YouTube", text: $words)
+                .font(.words)
+                .foregroundStyle(palette[.onSurface])
+                .focused($isTyping)
+                .submitLabel(.search)
+                .autocorrectionDisabled()
+                .onSubmit { search(words) }
+            if !words.isEmpty {
+                Button {
+                    words = ""
+                    isTyping = true
+                } label: {
+                    Image(systemName: "xmark").font(.system(size: 14, weight: .bold)).frame(width: 36, height: 36)
+                }
+                .foregroundStyle(palette[.onSurfaceVariant])
+                .buttonStyle(Soft(scale: 0.8))
+                .accessibilityLabel("Clear")
+                .transition(.scale.combined(with: .opacity))
+            }
+        }
+        .padding(.leading, 18)
+        .padding(.trailing, 8)
+        .frame(height: 54)
+        .background(isTyping ? palette[.surfaceHighest] : palette[.surfaceHigh], in: Capsule())
+        .overlay { Capsule().strokeBorder(palette[.primary], lineWidth: 2).opacity(isTyping ? 1 : 0) }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .animation(Motion.effect, value: isTyping)
+        .animation(Motion.spatialFast, value: words.isEmpty)
+    }
+
+    private var proposals: some View {
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                ForEach(words.isEmpty ? recent : suggestions, id: \.self) { proposal in
+                    Button { search(proposal) } label: {
+                        HStack(spacing: 16) {
+                            Image(systemName: words.isEmpty ? "clock.arrow.circlepath" : "magnifyingglass")
+                                .foregroundStyle(palette[.onSurfaceVariant])
+                            Text(proposal).font(.words).foregroundStyle(palette[.onSurface]).lineLimit(1)
+                            Spacer()
+                        }
+                        .padding(.horizontal, 24)
+                        .frame(minHeight: 50)
+                    }
+                    .buttonStyle(Soft())
+                }
+                if words.isEmpty, !recent.isEmpty {
+                    Button("Clear searches") { withAnimation(Motion.spatial) { saved = "" } }
+                        .buttonStyle(MaterialButton())
+                        .padding(.top, 12)
+                }
+            }
+            .padding(.bottom, bottomRoom)
+        }
+        .scrollDismissesKeyboard(.interactively)
+    }
+
+    private var results: some View {
+        FeedList(
+            feed: list.feed, isLoading: list.isLoading, problem: list.problem,
+            retry: { search(asked) }, more: { list.more(kind: "searchmore") }
+        ) { Color.clear.frame(height: 0) }
+    }
+
+    private func search(_ query: String) {
+        let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return }
+        words = query
+        asked = query
+        isTyping = false
+        saved = ([query] + recent.filter { $0 != query }).prefix(12).joined(separator: "\n")
+        list.load { try await YouTube.shared.search(query) }
+    }
+}
+
+// MARK: Pages of the account
+
+/// Subscriptions, history or the channels someone subscribed to.
+struct MineScreen: View {
+    var page: String
+    var title: String
+    @State private var list = ListModel()
+    @State private var account = Account.shared
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        FeedList(
+            feed: list.feed, isLoading: list.isLoading, problem: account.isSignedIn ? list.problem : nil,
+            retry: { load() }, more: { list.more(kind: "minemore", account: true) }
+        ) {
+            VStack(alignment: .leading, spacing: 16) {
+                Text(title).font(.headline1).foregroundStyle(palette[.onSurface]).accessibilityAddTraits(.isHeader)
+                if !account.isSignedIn { SignInCard() }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 12)
+        }
+        .refreshable {
+            load(keeps: true)
+            await list.wait()
+        }
+        .task(id: account.isSignedIn) { if account.isSignedIn, list.feed.isEmpty { load() } else if !account.isSignedIn { list.feed = Feed() } }
+    }
+
+    private func load(keeps: Bool = false) {
+        list.load(keeps: keeps) { [page] in try await YouTube.shared.mine(page, key: Account.shared.key()) }
+    }
+}
+
+struct ChannelScreen: View {
+    var channel: Channel
+    @State private var list = ListModel()
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        FeedList(
+            feed: list.feed, isLoading: list.isLoading, problem: list.problem,
+            retry: { load() }, more: { list.more(kind: "browsemore") }
+        ) {
+            VStack(spacing: 12) {
+                Avatar(channel: channel, size: 96)
+                HStack(spacing: 6) {
+                    Text(channel.name).font(.headline1).multilineTextAlignment(.center)
+                    if channel.verified { Image(systemName: "checkmark.seal.fill").foregroundStyle(palette[.primary]) }
+                }
+                .foregroundStyle(palette[.onSurface])
+            }
+            .frame(maxWidth: .infinity)
+            .padding(16)
+        }
+        .task { if list.feed.isEmpty { load() } }
+    }
+
+    private func load() {
+        guard let id = channel.id else { return }
+        let channel = channel
+        list.load {
+            var feed = try await YouTube.shared.channel(id)
+            // On a channel's own page YouTube leaves the channel out.
+            for block in feed.blocks.indices {
+                for item in feed.blocks[block].items.indices where feed.blocks[block].items[item].kind != .channel {
+                    feed.blocks[block].items[item].channel = channel
+                }
+            }
+            return feed
+        }
+    }
+}
+
+struct PlaylistScreen: View {
+    var item: Item
+    @State private var list = ListModel()
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        FeedList(
+            feed: list.feed, isLoading: list.isLoading, problem: list.problem,
+            retry: { load() }, more: { list.more(kind: "browsemore") }
+        ) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(item.title).font(.headline1).foregroundStyle(palette[.onSurface])
+                Text([item.channel?.name, item.length].compactMap { $0 }.joined(separator: " · "))
+                    .font(.words)
+                    .foregroundStyle(palette[.onSurfaceVariant])
+            }
+            .padding(16)
+        }
+        .task { if list.feed.isEmpty { load() } }
+    }
+
+    private func load() { list.load { [id = item.id] in try await YouTube.shared.playlist(id) } }
+}

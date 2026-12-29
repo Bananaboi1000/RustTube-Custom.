@@ -1,0 +1,176 @@
+// The person's YouTube account. Signing in happens on Google's own page: RustTube
+// shows a code to type in there and never sees the password.
+
+import Foundation
+import Observation
+import RustTubeCore
+import Security
+import SwiftUI
+
+@MainActor @Observable
+final class Account {
+    static let shared = Account()
+
+    enum State: Equatable {
+        case signedOut
+        case asking
+        case code(SignInCode)
+        case signedIn
+        case failed(String)
+    }
+
+    private(set) var state: State
+    var isSignedIn: Bool { state == .signedIn }
+
+    /// Videos count for the recommendations and appear in the account's history,
+    /// as in YouTube's own app.
+    var keepsHistory: Bool {
+        didSet { UserDefaults.standard.set(keepsHistory, forKey: "keepsHistory") }
+    }
+
+    private struct Saved: Codable {
+        var app: SignInApp
+        var refresh: String
+        var access: String
+        var until: Date
+    }
+
+    private var saved: Saved?
+    private var signingIn: Task<Void, Never>?
+    private var refreshing: Task<String, Error>?
+
+    private init() {
+        UserDefaults.standard.register(defaults: ["keepsHistory": true])
+        keepsHistory = UserDefaults.standard.bool(forKey: "keepsHistory")
+        saved = Keychain.read().flatMap { try? JSONDecoder().decode(Saved.self, from: $0) }
+        state = saved == nil ? .signedOut : .signedIn
+    }
+
+    // MARK: Signing in and out
+
+    func signIn() {
+        signingIn?.cancel()
+        state = .asking
+        signingIn = Task {
+            do {
+                try await askForCode()
+            } catch is CancellationError {
+                return
+            } catch {
+                state = .failed(error.localizedDescription)
+            }
+        }
+    }
+
+    func stopSigningIn() {
+        signingIn?.cancel()
+        if !isSignedIn { state = .signedOut }
+    }
+
+    private func askForCode() async throws {
+        let youtube = YouTube.shared
+        let page = try await youtube.send(Ask(ask: "television"))
+        guard let address = Core.text(rt_script, page) else { throw Problem.unreadable }
+        let script = try await youtube.send(Ask(ask: "script", url: address))
+        guard let app: SignInApp = Core.value(rt_app, script) else { throw Problem.unreadable }
+        let reply = try await youtube.signIn(Ask(ask: "code", app: app.id, device: UUID().uuidString))
+        guard let code: SignInCode = Core.value(rt_code, reply) else { throw Problem.unreadable }
+        state = .code(code)
+
+        var wait = code.wait
+        let end = Date(timeIntervalSinceNow: code.expires)
+        while Date() < end {
+            try await Task.sleep(for: .seconds(wait))
+            // The phone is offline for a moment when the person switches to the browser and back.
+            guard let reply = try? await youtube.signIn(Ask(ask: "key", app: app.id, secret: app.secret, code: code.device)),
+                  let key: SignInKey = Core.value(rt_key, reply)
+            else { continue }
+            switch key.is {
+            case .waiting: continue
+            case .slower: wait += 5
+            case .over: throw Problem.youtube("Google did not accept the code. Try again.")
+            case .ready:
+                guard let access = key.access, let refresh = key.refresh else { throw Problem.unreadable }
+                keep(Saved(app: app, refresh: refresh, access: access, until: Self.end(of: key)))
+                withAnimation(Motion.spatial) { state = .signedIn }
+                return
+            }
+        }
+        throw Problem.youtube("The code ran out. Try again for a new one.")
+    }
+
+    func signOut() {
+        if let refresh = saved?.refresh {
+            // Google then throws the key away as well.
+            Task { _ = try? await YouTube.shared.signIn(Ask(ask: "revoke", refresh: refresh)) }
+        }
+        saved = nil
+        Keychain.delete()
+        HomeStore.forgetSaved()
+        withAnimation(Motion.spatial) { state = .signedOut }
+    }
+
+    // MARK: The key
+
+    /// A key that works right now. It only lasts about an hour, so a new one is
+    /// fetched when needed.
+    func key() async throws -> String {
+        guard let saved else { throw Problem.signedOut }
+        if saved.until > Date() { return saved.access }
+        if let refreshing { return try await refreshing.value }
+        let task = Task { try await refresh(saved) }
+        refreshing = task
+        defer { refreshing = nil }
+        return try await task.value
+    }
+
+    private func refresh(_ old: Saved) async throws -> String {
+        let ask = Ask(ask: "refresh", app: old.app.id, secret: old.app.secret, refresh: old.refresh)
+        let reply = try await YouTube.shared.signIn(ask)
+        guard let key: SignInKey = Core.value(rt_key, reply) else { throw Problem.unreadable }
+        guard key.is == .ready, let access = key.access else {
+            // Access was taken away, for example in the Google account.
+            saved = nil
+            Keychain.delete()
+            state = .signedOut
+            throw Problem.signedOut
+        }
+        keep(Saved(app: old.app, refresh: key.refresh ?? old.refresh, access: access, until: Self.end(of: key)))
+        return access
+    }
+
+    private static func end(of key: SignInKey) -> Date { Date(timeIntervalSinceNow: (key.seconds ?? 3600) - 120) }
+
+    private func keep(_ new: Saved) {
+        saved = new
+        if let data = try? JSONEncoder().encode(new) { Keychain.write(data) }
+    }
+}
+
+/// The key lies where iOS keeps passwords and never leaves this phone, not even
+/// in a backup.
+private enum Keychain {
+    private static let place: [CFString: Any] = [
+        kSecClass: kSecClassGenericPassword,
+        kSecAttrService: "RustTube",
+        kSecAttrAccount: "YouTube",
+    ]
+
+    static func read() -> Data? {
+        var found: CFTypeRef?
+        let query = place.merging([kSecReturnData: true]) { $1 }
+        guard SecItemCopyMatching(query as CFDictionary, &found) == errSecSuccess else { return nil }
+        return found as? Data
+    }
+
+    static func write(_ data: Data) {
+        delete()
+        let item = place.merging([
+            kSecValueData: data,
+            kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+        ]) { $1 }
+        SecItemAdd(item as CFDictionary, nil)
+    }
+
+    static func delete() { SecItemDelete(place as CFDictionary) }
+}

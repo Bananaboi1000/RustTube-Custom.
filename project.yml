@@ -1,0 +1,53 @@
+# The Xcode project, made by XcodeGen: `xcodegen` in this folder.
+name: RustTube
+options:
+  bundleIdPrefix: com.trapnewz
+  deploymentTarget:
+    iOS: "18.0"
+  createIntermediateGroups: true
+
+targets:
+  RustTube:
+    type: application
+    platform: iOS
+    sources:
+      - path: app/Sources
+      - path: app/Assets.xcassets
+      - path: app/Resources
+    info:
+      path: build/Info.plist
+      properties:
+        CFBundleDisplayName: RustTube
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSRequiresIPhoneOS: true
+        UILaunchScreen: {}
+        # Sound goes on when the phone is locked
+        UIBackgroundModes: [audio]
+        UIAppFonts: [GoogleSansFlex.ttf]
+        # 120 pictures a second on phones that can
+        CADisableMinimumFrameDurationOnPhone: true
+        ITSAppUsesNonExemptEncryption: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.trapnewz.rusttube
+        MARKETING_VERSION: 0.1.0
+        CURRENT_PROJECT_VERSION: 1
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # The Rust core: `cargo build --release --target aarch64-apple-ios` first
+        SWIFT_INCLUDE_PATHS: $(SRCROOT)/core/include
+        OTHER_LDFLAGS: -lrusttube_core
+        "LIBRARY_SEARCH_PATHS[sdk=iphoneos*]": $(SRCROOT)/target/aarch64-apple-ios/release
+        "LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]": $(SRCROOT)/target/aarch64-apple-ios-sim/release
+        "ARCHS[sdk=iphonesimulator*]": arm64

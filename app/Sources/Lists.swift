@@ -1,0 +1,224 @@
+// Video cards and the lists they are in.
+
+import SwiftUI
+
+/// Opens whatever a card stands for.
+@MainActor
+private func open(_ item: Item) {
+    switch item.kind {
+    case .video, .short: PlayerModel.shared.open(item)
+    case .playlist: Router.shared.show(.playlist(item))
+    case .channel: Router.shared.show(.channel(item.channel ?? Channel(name: item.title, id: item.id, avatar: item.thumbnail, verified: false)))
+    }
+}
+
+/// Asks YouTube as soon as a finger comes down.
+@MainActor
+private func prepare(_ item: Item) {
+    guard item.kind == .video || item.kind == .short else { return }
+    Task { await YouTube.shared.prepare(item.id) }
+}
+
+private struct Length: View {
+    var item: Item
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        if let words = item.live ? "Live" : item.length {
+            Text(words)
+                .font(.google(12, .semibold, like: .caption).monospacedDigit())
+                .foregroundStyle(item.live ? palette[.onPrimary] : .white)
+                .padding(.horizontal, 7)
+                .frame(height: 22)
+                .background(item.live ? palette[.primary] : .black.opacity(0.72), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .padding(8)
+        }
+    }
+}
+
+/// A video over the whole width.
+struct LargeCard: View {
+    var item: Item
+    var width: CGFloat
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        Button { open(item) } label: {
+            VStack(alignment: .leading, spacing: 12) {
+                Picture(address: item.thumbnail, width: width)
+                    .aspectRatio(16 / 9, contentMode: .fit)
+                    .overlay(alignment: .bottomTrailing) { Length(item: item) }
+                    .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                HStack(alignment: .top, spacing: 12) {
+                    Avatar(channel: item.channel)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(item.title).font(.title2).foregroundStyle(palette[.onSurface]).lineLimit(2)
+                        Text([item.channel?.name, item.details].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
+                            .font(.small)
+                            .foregroundStyle(palette[.onSurfaceVariant])
+                            .lineLimit(2)
+                    }
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(.horizontal, 4)
+            }
+        }
+        .buttonStyle(Soft(touched: { prepare(item) }))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A video with its picture on the left.
+struct SmallCard: View {
+    var item: Item
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        Button { open(item) } label: {
+            HStack(alignment: .top, spacing: 12) {
+                if item.kind == .channel {
+                    Avatar(channel: item.channel, size: 64).padding(.horizontal, 8)
+                } else {
+                    Picture(address: item.thumbnail, width: 156)
+                        .frame(width: 156, height: 88)
+                        .overlay(alignment: .bottomTrailing) { Length(item: item) }
+                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(item.title).font(.google(15, .semibold)).foregroundStyle(palette[.onSurface]).lineLimit(2)
+                    if item.kind != .channel, let name = item.channel?.name {
+                        Text(name).font(.small).foregroundStyle(palette[.onSurfaceVariant]).lineLimit(1)
+                    }
+                    if !item.details.isEmpty {
+                        Text(item.details).font(.small).foregroundStyle(palette[.onSurfaceVariant]).lineLimit(1)
+                    }
+                }
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(minHeight: item.kind == .channel ? 64 : 0)
+            }
+        }
+        .buttonStyle(Soft(touched: { prepare(item) }))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A Short in a row to swipe through.
+private struct ShortCard: View {
+    var item: Item
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        Button { open(item) } label: {
+            Picture(address: item.thumbnail, width: 150)
+                .frame(width: 150, height: 252)
+                .overlay {
+                    LinearGradient(colors: [.clear, .black.opacity(0.75)], startPoint: .center, endPoint: .bottom)
+                }
+                .overlay(alignment: .bottomLeading) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(item.title).font(.google(14, .semibold)).lineLimit(2)
+                        if let views = item.views { Text(views).font(.google(12, like: .caption)).opacity(0.85) }
+                    }
+                    .foregroundStyle(.white)
+                    .multilineTextAlignment(.leading)
+                    .padding(12)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        }
+        .buttonStyle(Soft(touched: { prepare(item) }))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A list that loads more by itself, with room for something on top.
+struct FeedList<Top: View>: View {
+    var feed: Feed
+    var isLoading: Bool
+    var problem: String?
+    var showsShorts = true
+    var retry: () -> Void
+    var more: () -> Void
+    @ViewBuilder var top: Top
+    @Environment(\.palette) private var palette
+    @Environment(\.bottomRoom) private var bottomRoom
+    @AppStorage("hidesShorts") private var hidesShorts = false
+
+    var body: some View {
+        GeometryReader { area in
+            let wide = area.size.width > 600
+            let columns = wide ? [GridItem(.flexible(), spacing: 20), GridItem(.flexible())] : [GridItem(.flexible())]
+            let width = (area.size.width - (wide ? 52 : 32)) / CGFloat(columns.count)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 24) {
+                    top
+                    ForEach(blocks, id: \.items.first?.id) { block in
+                        if block.layout == .list {
+                            LazyVGrid(columns: columns, spacing: 24) {
+                                ForEach(Array(block.items.enumerated()), id: \.element.id) { place, item in
+                                    Group {
+                                        if item.kind == .channel { SmallCard(item: item) } else { LargeCard(item: item, width: width) }
+                                    }
+                                    .rises(place)
+                                    .onAppear { if item.id == last { more() } }
+                                }
+                            }
+                            .padding(.horizontal, 16)
+                        } else {
+                            shelf(block)
+                        }
+                    }
+                    if feed.isEmpty, isLoading || problem != nil {
+                        Waiting(problem: problem, retry: retry)
+                    } else if feed.more != nil, !feed.isEmpty {
+                        Loader(size: 36).frame(maxWidth: .infinity).padding(.vertical, 8)
+                    }
+                }
+                .padding(.bottom, bottomRoom + 16)
+            }
+            .scrollDismissesKeyboard(.immediately)
+        }
+        .background(palette[.surface])
+    }
+
+    private var blocks: [Block] {
+        guard hidesShorts else { return feed.blocks }
+        return feed.blocks.compactMap { block in
+            var block = block
+            block.items.removeAll { $0.kind == .short }
+            return block.items.isEmpty ? nil : block
+        }
+    }
+
+    /// Reaching the third from last card loads the next part, so the end never comes.
+    private var last: String? {
+        let items = blocks.last { $0.layout == .list }?.items ?? []
+        return items.dropLast(min(2, max(items.count - 1, 0))).last?.id
+    }
+
+    private func shelf(_ block: Block) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let title = block.title ?? (block.items.first?.kind == .short ? "Shorts" : nil) {
+                Text(title).font(.title1).foregroundStyle(palette[.onSurface]).padding(.horizontal, 20)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            ScrollView(.horizontal) {
+                LazyHStack(spacing: 10) {
+                    ForEach(block.items) { item in
+                        if item.kind == .short { ShortCard(item: item) } else { SmallCard(item: item).frame(width: 320) }
+                    }
+                }
+                .scrollTargetLayout()
+                .padding(.horizontal, 16)
+            }
+            .scrollTargetBehavior(.viewAligned)
+            .scrollIndicators(.hidden)
+        }
+    }
+}
+
+extension EnvironmentValues {
+    /// What the bar and the small player cover at the bottom.
+    @Entry var bottomRoom: CGFloat = 0
+}

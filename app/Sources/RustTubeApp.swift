@@ -1,0 +1,181 @@
+// Where the app starts: the tabs, the bar at the bottom and the player above
+// them.
+
+import AVFoundation
+import SwiftUI
+
+@main
+struct RustTubeApp: App {
+    @UIApplicationDelegateAdaptor private var delegate: AppDelegate
+
+    var body: some Scene {
+        WindowGroup { Main().themed() }
+    }
+}
+
+final class AppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ app: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+        // Shakes hands with YouTube now, so the first video does not wait for it.
+        Task { _ = await YouTube.shared.visitorCode() }
+        return true
+    }
+
+    /// Only a video turns with the phone, lists stay upright.
+    func application(_ app: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
+        if UIDevice.current.userInterfaceIdiom == .pad { return .all }
+        return PlayerModel.shared.isOpen ? [.portrait, .landscape] : .portrait
+    }
+}
+
+private struct Themed: ViewModifier {
+    @State private var theme = ThemeStore.shared
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        let isDark = theme.mode == .system ? scheme == .dark : theme.mode == .dark
+        let palette = isDark ? theme.dark : theme.light
+        content
+            .environment(\.palette, palette)
+            .tint(palette[.primary])
+            .preferredColorScheme(theme.mode == .system ? nil : theme.mode == .dark ? .dark : .light)
+    }
+}
+
+extension View {
+    /// Sheets need this again: they do not take the colors along.
+    func themed() -> some View { modifier(Themed()) }
+}
+
+private struct Main: View {
+    @State private var router = Router.shared
+    @State private var model = PlayerModel.shared
+    @Environment(\.palette) private var palette
+
+    private let bar: CGFloat = 72
+
+    var body: some View {
+        GeometryReader { area in
+            let insets = area.safeAreaInsets
+            let size = CGSize(
+                width: area.size.width + insets.leading + insets.trailing,
+                height: area.size.height + insets.top + insets.bottom
+            )
+            ZStack(alignment: .bottom) {
+                palette[.surface].ignoresSafeArea()
+                ForEach(Router.Tab.allCases, id: \.self) { tab in
+                    TabPage(tab: tab, isOpen: router.tab == tab)
+                }
+                .environment(\.bottomRoom, bar + (model.item == nil ? 0 : 80))
+
+                BottomBar()
+                    .frame(height: bar)
+                    .frame(maxWidth: .infinity)
+                    .background(palette[.surfaceContainer].ignoresSafeArea())
+            }
+            .overlay(alignment: .topLeading) {
+                if model.item != nil {
+                    WatchScreen(below: bar + insets.bottom, size: size, insets: insets)
+                        .offset(x: -insets.leading, y: -insets.top)
+                        .ignoresSafeArea()
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+        }
+        .ignoresSafeArea(.keyboard, edges: .bottom)
+        #if DEBUG
+        .onAppear { Trying.start() }
+        #endif
+    }
+}
+
+/// One tab with the pages opened in it. A tab is built when it is first opened
+/// and then stays, so coming back costs nothing.
+private struct TabPage: View {
+    var tab: Router.Tab
+    var isOpen: Bool
+    @State private var router = Router.shared
+    @State private var wasOpened = false
+
+    var body: some View {
+        ZStack {
+            if isOpen || wasOpened {
+                NavigationStack(path: Binding(get: { router.paths[tab] ?? [] }, set: { router.paths[tab] = $0 })) {
+                    start
+                        .toolbarVisibility(.hidden, for: .navigationBar)
+                        .navigationDestination(for: Router.Place.self) { place in
+                            page(place).toolbarBackground(.hidden, for: .navigationBar)
+                        }
+                }
+            }
+        }
+        .opacity(isOpen ? 1 : 0)
+        .scaleEffect(isOpen || Motion.isOff ? 1 : 0.97)
+        .animation(isOpen ? Motion.spatial : Motion.effect, value: isOpen)
+        .allowsHitTesting(isOpen)
+        .accessibilityHidden(!isOpen)
+        .onChange(of: isOpen, initial: true) { if isOpen { wasOpened = true } }
+    }
+
+    @ViewBuilder
+    private var start: some View {
+        switch tab {
+        case .home: HomeScreen()
+        case .search: SearchScreen()
+        case .subscriptions: MineScreen(page: "subscriptions", title: "Subscriptions")
+        case .you: YouScreen()
+        }
+    }
+
+    @ViewBuilder
+    private func page(_ place: Router.Place) -> some View {
+        switch place {
+        case .channel(let channel): ChannelScreen(channel: channel)
+        case .playlist(let item): PlaylistScreen(item: item)
+        case .history: MineScreen(page: "history", title: "History")
+        case .channels: MineScreen(page: "channels", title: "Subscribed channels")
+        case .look: LookPage()
+        case .privacy: PrivacyPage()
+        case .about: AboutPage()
+        }
+    }
+}
+
+/// Material's bar: the open tab sits in a pill that opens from its middle.
+private struct BottomBar: View {
+    @State private var router = Router.shared
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(Router.Tab.allCases, id: \.self) { tab in
+                let isOpen = router.tab == tab
+                Button { router.open(tab) } label: {
+                    VStack(spacing: 4) {
+                        Image(systemName: isOpen ? tab.filled : tab.icon)
+                            .font(.system(size: 19, weight: .medium))
+                            .symbolEffect(.bounce, options: .speed(1.6), value: isOpen)
+                            .foregroundStyle(isOpen ? palette[.onSecondaryContainer] : palette[.onSurfaceVariant])
+                            .frame(width: 64, height: 32)
+                            .background {
+                                Capsule()
+                                    .fill(palette[.secondaryContainer])
+                                    .scaleEffect(x: isOpen ? 1 : 0.3)
+                                    .opacity(isOpen ? 1 : 0)
+                            }
+                        Text(tab.name)
+                            .font(.google(12, isOpen ? .bold : .medium, like: .caption))
+                            .foregroundStyle(isOpen ? palette[.onSurface] : palette[.onSurfaceVariant])
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                .buttonStyle(Soft(scale: 0.92))
+                .accessibilityAddTraits(isOpen ? .isSelected : [])
+            }
+        }
+        .animation(Motion.spatialFast, value: router.tab)
+        .sensoryFeedback(.selection, trigger: router.tab)
+    }
+}

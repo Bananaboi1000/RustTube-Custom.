@@ -1,0 +1,120 @@
+// Loads thumbnails without holding up scrolling: pictures are fetched, made small
+// and decoded away from the main thread, so drawing them costs next to nothing.
+
+import ImageIO
+import SwiftUI
+
+actor Pictures {
+    static let shared = Pictures()
+
+    /// Ready to draw. Emptied by iOS when memory gets tight.
+    private nonisolated(unsafe) static let ready: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.totalCostLimit = 120_000_000
+        return cache
+    }()
+
+    private let session: URLSession = {
+        let setup = URLSessionConfiguration.default
+        setup.httpCookieStorage = nil
+        setup.httpShouldSetCookies = false
+        setup.urlCache = URLCache(memoryCapacity: 8_000_000, diskCapacity: 200_000_000, directory: nil)
+        setup.requestCachePolicy = .returnCacheDataElseLoad
+        setup.httpMaximumConnectionsPerHost = 8
+        setup.timeoutIntervalForRequest = 20
+        return URLSession(configuration: setup)
+    }()
+
+    private var loading: [String: Task<UIImage?, Never>] = [:]
+
+    private nonisolated static func name(_ address: String, _ width: CGFloat) -> String { "\(Int(width)) \(address)" }
+
+    nonisolated static func atHand(_ address: String?, width: CGFloat) -> UIImage? {
+        address.flatMap { ready.object(forKey: name($0, width) as NSString) }
+    }
+
+    /// `width` is in pixels.
+    func picture(_ address: String, width: CGFloat) async -> UIImage? {
+        if let image = Self.atHand(address, width: width) { return image }
+        let name = Self.name(address, width)
+        if let task = loading[name] { return await task.value }
+        guard let url = URL(string: address) else { return nil }
+        let task = Task.detached(priority: .userInitiated) { [session] () -> UIImage? in
+            guard let (data, response) = try? await session.data(from: url),
+                  (response as? HTTPURLResponse)?.statusCode == 200
+            else { return nil }
+            return Self.small(data, width)
+        }
+        loading[name] = task
+        let image = await task.value
+        loading[name] = nil
+        if let image, let pixels = image.cgImage {
+            Self.ready.setObject(image, forKey: name as NSString, cost: pixels.bytesPerRow * pixels.height)
+        }
+        return image
+    }
+
+    private nonisolated static func small(_ data: Data, _ width: CGFloat) -> UIImage? {
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: width,
+        ]
+        guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+        else { return nil }
+        return UIImage(cgImage: image)
+    }
+}
+
+/// A picture from the internet that fills its frame. `width` is how wide it is
+/// drawn, in points.
+struct Picture: View {
+    var address: String?
+    var width: CGFloat
+    @State private var image: UIImage?
+    @Environment(\.displayScale) private var scale
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        // A picture that is there already must not fade in again while scrolling back.
+        let shown = image ?? Pictures.atHand(address, width: width * scale)
+        palette[.surfaceHigh]
+            .overlay {
+                if let shown {
+                    Image(uiImage: shown).resizable().scaledToFill().transition(.opacity)
+                }
+            }
+            .clipped()
+            .task(id: address) {
+                image = nil
+                guard let address, Pictures.atHand(address, width: width * scale) == nil else { return }
+                let loaded = await Pictures.shared.picture(address, width: width * scale)
+                if !Task.isCancelled { withAnimation(.easeOut(duration: 0.18)) { image = loaded } }
+            }
+            .accessibilityHidden(true)
+    }
+}
+
+struct Avatar: View {
+    var channel: Channel?
+    var size: CGFloat = 40
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        Group {
+            if channel?.avatar != nil {
+                Picture(address: channel?.avatar, width: size)
+            } else {
+                Text(channel?.name.first.map { String($0).uppercased() } ?? "")
+                    .font(.google(size * 0.42, .semibold))
+                    .foregroundStyle(palette[.onPrimaryContainer])
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(palette[.primaryContainer])
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(Circle())
+    }
+}
