@@ -252,7 +252,7 @@ struct FeedList<Top: View>: View {
             }
             .scrollDismissesKeyboard(.immediately)
         }
-        .background(palette[.surface])
+        .background { Ground().ignoresSafeArea() }
     }
 
     private var blocks: [Block] {

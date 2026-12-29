@@ -70,11 +70,26 @@ struct MaterialButton: ButtonStyle {
             .padding(.horizontal, icon ? 0 : height * 0.42)
             .frame(width: icon ? height : nil, height: height)
             .foregroundStyle(ink)
-            .background(paper, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+            .modifier(Surface(paper: look == .plain ? nil : paper, isStrong: look == .filled || isOn, radius: radius))
             .opacity(isEnabled ? 1 : 0.4)
             .contentShape(Rectangle())
             .animation(Motion.spatialFast, value: configuration.isPressed)
             .animation(Motion.spatialFast, value: isOn)
+    }
+
+    /// A plain one is only its letters, also with glass.
+    private struct Surface: ViewModifier {
+        var paper: Color?
+        var isStrong: Bool
+        var radius: CGFloat
+
+        func body(content: Content) -> some View {
+            if let paper {
+                content.paper(paper, in: RoundedRectangle(cornerRadius: radius, style: .continuous), tint: isStrong ? 0.85 : 0.25, presses: true)
+            } else {
+                content
+            }
+        }
     }
 
     private var ink: Color {
@@ -119,9 +134,10 @@ struct Chip: View {
         func makeBody(configuration: Configuration) -> some View {
             let radius: CGFloat = configuration.isPressed ? 6 : isOn ? 18 : 10
             configuration.label
-                .background(
+                .paper(
                     isOn ? palette[.primary] : palette[.surfaceHigh],
-                    in: RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    in: RoundedRectangle(cornerRadius: radius, style: .continuous),
+                    tint: isOn ? 0.85 : 0, presses: true
                 )
                 .animation(Motion.spatialFast, value: configuration.isPressed)
                 .animation(Motion.spatial, value: isOn)
@@ -132,8 +148,18 @@ struct Chip: View {
 /// Material's switch: the knob grows when it is on and swells under a finger.
 struct MaterialSwitch: ToggleStyle {
     @Environment(\.palette) private var palette
+    @Environment(\.isGlass) private var isGlass
 
     func makeBody(configuration: Configuration) -> some View {
+        if isGlass {
+            // The iPhone's own one is made of glass already.
+            Toggle(isOn: configuration.$isOn) { configuration.label }.toggleStyle(.switch).tint(palette[.primary])
+        } else {
+            material(configuration)
+        }
+    }
+
+    private func material(_ configuration: Configuration) -> some View {
         Button { configuration.isOn.toggle() } label: {
             HStack(spacing: 16) {
                 configuration.label.frame(maxWidth: .infinity, alignment: .leading)
@@ -383,14 +409,18 @@ struct Rows<Content: View>: View {
     var title: String?
     @ViewBuilder var content: Content
     @Environment(\.palette) private var palette
+    @Environment(\.isGlass) private var isGlass
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let title {
                 Text(title).font(.label).foregroundStyle(palette[.primary]).padding(.leading, 16)
             }
-            VStack(spacing: 2) { content }
+            // One sheet of glass for all of them: single ones would cost speed, and glass
+            // next to glass looks broken.
+            VStack(spacing: isGlass ? 0 : 2) { content }
                 .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .paper(.clear, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         }
     }
 }
@@ -401,7 +431,7 @@ extension View {
         padding(.horizontal, 18)
             .padding(.vertical, 14)
             .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
-            .background(palette[.surfaceContainer], in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .modifier(RowPaper(color: palette[.surfaceContainer]))
     }
 
     /// Comes up from below, a moment after the one before it. Only the first few
@@ -409,6 +439,17 @@ extension View {
     @ViewBuilder
     func rises(_ place: Int) -> some View {
         if place < 5 { modifier(Rise(place: place)) } else { self }
+    }
+}
+
+private struct RowPaper: ViewModifier {
+    var color: Color
+    @Environment(\.isGlass) private var isGlass
+
+    func body(content: Content) -> some View {
+        content
+            .background(isGlass ? .clear : color, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .overlay(alignment: .bottom) { if isGlass { Rectangle().fill(.primary.opacity(0.07)).frame(height: 0.7).padding(.leading, 18) } }
     }
 }
 

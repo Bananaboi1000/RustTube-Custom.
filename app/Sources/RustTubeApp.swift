@@ -47,6 +47,7 @@ private struct Themed: ViewModifier {
         let isBright = theme.mode == .light && (model.item != nil && model.isOpen || router.tab == .shorts || router.paths[router.tab]?.last == .shorts)
         content
             .environment(\.palette, palette)
+            .environment(\.isGlass, theme.style == .glass)
             .tint(palette[.primary])
             .preferredColorScheme(theme.mode == .system ? nil : theme.mode == .dark || isBright ? .dark : .light)
     }
@@ -60,7 +61,9 @@ extension View {
 private struct Main: View {
     @State private var router = Router.shared
     @State private var model = PlayerModel.shared
+    @State private var updates = Updates.shared
     @Environment(\.palette) private var palette
+    @Environment(\.scenePhase) private var phase
 
     private let dock: CGFloat = 64
     private var isLarge: Bool { model.item != nil && model.isOpen }
@@ -75,7 +78,7 @@ private struct Main: View {
                 height: area.size.height + insets.top + insets.bottom
             )
             ZStack(alignment: .bottom) {
-                palette[.surface].ignoresSafeArea()
+                Ground().ignoresSafeArea()
                 ForEach(Router.Tab.allCases, id: \.self) { tab in
                     TabPage(tab: tab, isOpen: router.tab == tab)
                 }
@@ -104,6 +107,16 @@ private struct Main: View {
             }
         }
         .ignoresSafeArea(.keyboard, edges: .bottom)
+        // Never over a large video: it waits until that is small or closed.
+        .sheet(item: Binding(get: { isLarge ? nil : updates.offer }, set: { updates.offer = $0 })) {
+            UpdateSheet(version: $0).themed()
+        }
+        .task(id: phase) {
+            guard phase == .active else { return }
+            // The first page comes first.
+            try? await Task.sleep(for: .seconds(3))
+            if !Task.isCancelled { await updates.look() }
+        }
         #if DEBUG
         .onAppear { Trying.start() }
         #endif
@@ -160,6 +173,7 @@ private struct TabPage: View {
         case .look: LookPage()
         case .privacy: PrivacyPage()
         case .about: AboutPage()
+        case .updates: UpdatesPage()
         case .extra: ExtraPage()
         case .shorts: ShortsScreen(tab: tab, isPushed: true)
         }
@@ -172,6 +186,7 @@ private struct Dock: View {
     @State private var router = Router.shared
     @GestureState private var finger: CGFloat?
     @Environment(\.palette) private var palette
+    @Environment(\.isGlass) private var isGlass
 
     private var tabs: [Router.Tab] { router.tabs }
 
@@ -186,7 +201,7 @@ private struct Dock: View {
             }
             .background(alignment: .leading) {
                 RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .fill(palette[.secondaryContainer])
+                    .fill(isGlass ? palette[.primary].opacity(0.24) : palette[.secondaryContainer])
                     .frame(width: slot - 12, height: area.size.height - 12)
                     .offset(x: slot * CGFloat(place) + 6)
             }
@@ -206,10 +221,14 @@ private struct Dock: View {
             .sensoryFeedback(.selection, trigger: place)
         }
         .background {
+            if isGlass {
+                Color.clear.paper(.clear, in: RoundedRectangle(cornerRadius: 30, style: .continuous), presses: true)
+            } else {
             RoundedRectangle(cornerRadius: 30, style: .continuous)
                 .fill(.ultraThinMaterial)
                 .overlay { RoundedRectangle(cornerRadius: 30, style: .continuous).fill(palette[.surfaceContainer].opacity(0.8)) }
                 .shadow(color: .black.opacity(0.22), radius: 14, y: 5)
+            }
         }
     }
 

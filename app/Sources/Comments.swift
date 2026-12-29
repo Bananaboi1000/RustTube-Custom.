@@ -110,7 +110,7 @@ struct CommentsCard: View {
             }
             .padding(.horizontal, 16)
             .frame(maxWidth: .infinity, minHeight: 52)
-            .background(palette[.surfaceContainer], in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .paper(palette[.surfaceContainer], in: RoundedRectangle(cornerRadius: 20, style: .continuous), presses: true)
         }
         .buttonStyle(Soft(scale: 0.985))
         .commentsSheet($isOpen, video: video, token: token)
@@ -137,6 +137,7 @@ private struct CommentsSheet: View {
     @State private var text = ""
     @FocusState private var isWriting: Bool
     @Environment(\.palette) private var palette
+    @Environment(\.isGlass) private var isGlass
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
 
@@ -167,7 +168,7 @@ private struct CommentsSheet: View {
             .scrollDismissesKeyboard(.interactively)
             writing
         }
-        .background(palette[.surfaceContainer])
+        .sheetPaper(palette[.surfaceContainer])
         .task { if model.items.isEmpty { model.more() } }
     }
 
@@ -177,6 +178,7 @@ private struct CommentsSheet: View {
             Spacer()
             ForEach(model.sorts, id: \.name) { way in Chip(words: way.name, isOn: way.chosen) { if !way.chosen { model.sort(way) } } }
         }
+        .glassGroup(8)
         .padding(.horizontal, 16)
         .padding(.top, 24)
         .padding(.bottom, 10)
@@ -235,7 +237,8 @@ private struct CommentsSheet: View {
                         .focused($isWriting)
                         .padding(.horizontal, 18)
                         .padding(.vertical, 13)
-                        .background(palette[.surfaceHighest], in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                        // The sheet is glass already, and glass on glass shows nothing.
+                        .background(isGlass ? Color.primary.opacity(0.08) : palette[.surfaceHighest], in: RoundedRectangle(cornerRadius: 24, style: .continuous))
                     Button {
                         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
                         Task {
@@ -258,7 +261,6 @@ private struct CommentsSheet: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(palette[.surfaceContainer])
     }
 }
 

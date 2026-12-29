@@ -26,6 +26,7 @@ struct YouScreen: View {
                     row("Look", "paintpalette", .look)
                     if let name = door.name { row(name, "puzzlepiece.extension", .extra) }
                     row("Privacy", "hand.raised", .privacy)
+                    row("Updates", "arrow.down.circle", .updates)
                     row("About RustTube", "info.circle", .about)
                 }
                 if account.isSignedIn {
@@ -35,7 +36,7 @@ struct YouScreen: View {
             .padding(16)
             .padding(.bottom, bottomRoom)
         }
-        .background(palette[.surface])
+        .background { Ground().ignoresSafeArea() }
     }
 
     private func row(_ name: String, _ icon: String, _ place: Router.Place) -> some View {
@@ -72,7 +73,7 @@ struct SignInCard: View {
         .foregroundStyle(palette[.onSecondaryContainer])
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(palette[.secondaryContainer], in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .paper(palette[.secondaryContainer], in: RoundedRectangle(cornerRadius: 28, style: .continuous), tint: 0.3)
         .sheet(isPresented: $isOpen, onDismiss: { account.stopSigningIn() }) {
             SignInSheet().themed().presentationDetents([.medium, .large]).presentationCornerRadius(32)
         }
@@ -97,7 +98,7 @@ private struct SignInSheet: View {
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(palette[.surfaceContainer])
+        .sheetPaper(palette[.surfaceContainer])
     }
 
     private func show(_ code: SignInCode) -> some View {
@@ -113,7 +114,7 @@ private struct SignInSheet: View {
                 .foregroundStyle(palette[.onPrimaryContainer])
                 .padding(.horizontal, 24)
                 .frame(maxWidth: .infinity, minHeight: 84)
-                .background(palette[.primaryContainer], in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+                .paper(palette[.primaryContainer], in: RoundedRectangle(cornerRadius: 28, style: .continuous), tint: 0.35)
                 .textSelection(.enabled)
             Button(wasCopied ? "Copied, opening Google" : "Copy code and open Google") {
                 UIPasteboard.general.string = code.user
@@ -151,7 +152,7 @@ struct Page<Content: View>: View {
             .padding(16)
             .padding(.bottom, bottomRoom)
         }
-        .background(palette[.surface])
+        .background { Ground().ignoresSafeArea() }
     }
 }
 
@@ -176,9 +177,19 @@ struct LookPage: View {
     @AppStorage("hidesShorts") private var hidesShorts = false
     @Environment(\.palette) private var palette
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.isGlass) private var isGlass
 
     var body: some View {
         Page(title: "Look") {
+            Rows(title: "Theme") {
+                segments([(.material, "Material"), (.glass, "Liquid Glass")], $theme.style)
+            }
+            if #unavailable(iOS 26) {
+                Text("Real Liquid Glass needs iOS 26 or newer. This iPhone shows frosted glass.")
+                    .font(.small)
+                    .foregroundStyle(palette[.onSurfaceVariant])
+                    .padding(.horizontal, 16)
+            }
             Rows(title: "Color") {
                 VStack(spacing: 18) {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 16) {
@@ -266,9 +277,10 @@ struct LookPage: View {
                         .minimumScaleFactor(0.8)
                         .foregroundStyle(isOn ? palette[.onPrimary] : palette[.onSurface])
                         .frame(maxWidth: .infinity, minHeight: 44)
+                        // They lie on glass already, so they are only colored.
                         .background(
-                            isOn ? palette[.primary] : palette[.surfaceHighest],
-                            in: RoundedRectangle(cornerRadius: isOn ? 22 : 8, style: .continuous)
+                            isOn ? palette[.primary] : isGlass ? Color.primary.opacity(0.08) : palette[.surfaceHighest],
+                            in: RoundedRectangle(cornerRadius: isOn || isGlass ? 22 : 8, style: .continuous)
                         )
                 }
                 .buttonStyle(Soft(scale: 0.96))
@@ -307,6 +319,7 @@ struct PrivacyPage: View {
             }
             Rows(title: "Someone else who is asked") {
                 fact("Return YouTube Dislike", "Counts the dislikes. It gets the id of each video you open, but not your name. You can turn it off under Watching.")
+                fact("GitHub", "Is asked once a day whether there is a new version. It sees your internet address, as every website does. You can turn it off under Updates.")
             }
             Rows(title: "Good to know") {
                 fact("Where you stopped", "Kept on this iPhone for up to 100 videos. With an account and a watch history YouTube knows it, too, so that you can go on in either app. You can turn it off under Watching.")
@@ -329,7 +342,7 @@ struct AboutPage: View {
             }
             Rows(title: "On GitHub") {
                 link("RustTube", "This app. Open source, GPL-3.0", "https://github.com/TrapNewz/RustTube-iOS")
-                link("RustTube Extra", "The tweak for RustTube and YouTube's own app: skips sponsors, small window and more", "https://github.com/TrapNewz/RustTube-Extra")
+                link("RustTube Extra", "The tweak for RustTube and YouTube's own app: SponsorBlock, PiP and more", "https://github.com/TrapNewz/RustTube-Extra")
             }
             Rows(title: "Add the tweak to RustTube or YouTube") {
                 link("1. Get the tweak", "Download RustTubeExtra.deb from GitHub.", "https://github.com/TrapNewz/RustTube-Extra/releases")

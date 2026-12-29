@@ -257,19 +257,35 @@ struct ShortsScreen: View {
                 if model.items.isEmpty {
                     Waiting(problem: model.problem) { model.more() }.frame(width: area.size.width, height: area.size.height)
                 } else {
-                    ScrollView {
-                        LazyVStack(spacing: 0) {
-                            ForEach(model.items) { item in
-                                ShortPage(item: item, isShown: isShown, width: area.size.width, room: room)
-                                    .frame(width: area.size.width, height: area.size.height)
-                                    .clipped()
+                    ScrollViewReader { pages in
+                        ScrollView {
+                            LazyVStack(spacing: 0) {
+                                ForEach(model.items) { item in
+                                    ShortPage(item: item, isShown: isShown, width: area.size.width, room: room)
+                                        .frame(width: area.size.width, height: area.size.height)
+                                        .clipped()
+                                }
                             }
+                            .scrollTargetLayout()
                         }
-                        .scrollTargetLayout()
+                        .scrollTargetBehavior(.paging)
+                        .scrollPosition(id: $current)
+                        .scrollIndicators(.hidden)
+                        // iOS can take a finger away in the middle, and then the glide just ends.
+                        // Nothing may ever rest between two pages.
+                        .onScrollPhaseChange { before, phase, scroll in
+                            // Once is enough: its own slide ends here, too.
+                            guard phase == .idle, before != .animating, area.size.height > 0 else { return }
+                            let place = (scroll.geometry.contentOffset.y + scroll.geometry.contentInsets.top) / area.size.height
+                            let nearest = Int(place.rounded())
+                            guard abs(place - place.rounded()) * area.size.height > 1, model.items.indices.contains(nearest) else { return }
+                            withAnimation(Motion.spatial) { pages.scrollTo(model.items[nearest].id, anchor: .top) }
+                        }
+                        .onChange(of: isActive) {
+                            if isActive, let id = model.item?.id ?? current { pages.scrollTo(id, anchor: .top) }
+                        }
+                        .onChange(of: area.size) { if let current { pages.scrollTo(current, anchor: .top) } }
                     }
-                    .scrollTargetBehavior(.paging)
-                    .scrollPosition(id: $current)
-                    .scrollIndicators(.hidden)
                 }
             }
             .ignoresSafeArea()
@@ -338,7 +354,7 @@ private struct ShortPage: View {
                     .font(.system(size: 34, weight: .semibold))
                     .foregroundStyle(palette[.onPrimaryContainer])
                     .frame(width: 84, height: 84)
-                    .background(palette[.primaryContainer], in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+                    .paper(palette[.primaryContainer], in: RoundedRectangle(cornerRadius: 28, style: .continuous), tint: 0.3)
                     .transition(.scale(scale: 0.5).combined(with: .opacity))
                     .allowsHitTesting(false)
             }
@@ -377,7 +393,7 @@ private struct ShortPage: View {
                                 .foregroundStyle(subscribed ? .white : .black)
                                 .padding(.horizontal, 14)
                                 .frame(height: 34)
-                                .background(subscribed ? .white.opacity(0.25) : .white, in: Capsule())
+                                .paper(subscribed ? .white.opacity(0.25) : .white, in: Capsule(), tint: subscribed ? 0.1 : 0.9, presses: true)
                         }
                         .buttonStyle(Soft(scale: 0.9))
                         .fixedSize()
@@ -408,6 +424,7 @@ private struct ShortPage: View {
                 ShareLink(item: url) { label("square.and.arrow.up", "Share") }.buttonStyle(Soft(scale: 0.85))
             }
         }
+        .glassGroup(14)
     }
 
     private func button(_ icon: String, _ words: String?, _ name: String, action: @escaping () -> Void) -> some View {
@@ -422,7 +439,7 @@ private struct ShortPage: View {
                 .font(.system(size: 22, weight: .semibold))
                 .contentTransition(.symbolEffect(.replace))
                 .frame(width: 50, height: 50)
-                .background(.black.opacity(0.35), in: Circle())
+                .paper(.black.opacity(0.35), in: Circle(), presses: true)
             if let words { Text(words).font(.google(12, .semibold, like: .caption)).lineLimit(1) }
         }
     }

@@ -34,6 +34,7 @@ final class Router {
         case look
         case privacy
         case about
+        case updates
         case extra
         case shorts
     }
@@ -193,7 +194,7 @@ struct HomeScreen: View {
                     .foregroundStyle(palette[.onSurfaceVariant])
                     .padding(.horizontal, 18)
                     .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
-                    .background(palette[.surfaceHigh], in: Capsule())
+                    .paper(palette[.surfaceHigh], in: Capsule(), presses: true)
             }
             .buttonStyle(Soft())
         }
@@ -209,6 +210,7 @@ struct HomeScreen: View {
                     Chip(words: topic, isOn: store.topic == topic) { store.open(topic) }
                 }
             }
+            .glassGroup(8)
             .padding(.horizontal, 16)
         }
         .scrollIndicators(.hidden)
@@ -235,7 +237,7 @@ struct SearchScreen: View {
             field
             if isTyping || asked.isEmpty { proposals } else { results }
         }
-        .background(palette[.surface])
+        .background { Ground().ignoresSafeArea() }
         .onAppear { if asked.isEmpty { isTyping = true } }
         .task(id: words) {
             guard isTyping, !words.isEmpty else {
@@ -276,7 +278,7 @@ struct SearchScreen: View {
         .padding(.leading, 18)
         .padding(.trailing, 8)
         .frame(height: 54)
-        .background(isTyping ? palette[.surfaceHighest] : palette[.surfaceHigh], in: Capsule())
+        .paper(isTyping ? palette[.surfaceHighest] : palette[.surfaceHigh], in: Capsule())
         .overlay { Capsule().strokeBorder(palette[.primary], lineWidth: 2).opacity(isTyping ? 1 : 0) }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)

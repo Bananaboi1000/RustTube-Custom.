@@ -13,7 +13,8 @@ Unofficial. Not connected to YouTube or Google.
 - **Your YouTube:** recommendations, subscriptions, likes and history, or no account at all
 - **No ads:** they are never asked for
 - **Keeps playing** with the screen off
-- **Material look:** eight colors, one of them taken from the video you watch, light and dark, and movement you can calm down or switch off
+- **Two themes:** Material or Liquid Glass
+- **Colors:** eight colors, one of them taken from the video you watch, light and dark, and movement you can calm down or switch off
 - **Less tracking:** no usage reports, no ad tracking, no cookies. [What YouTube still sees](docs/DESIGN.md#privacy)
 - Up to 4K where the phone can decode it, quality and speed, double tap to jump, Hide Shorts
 
@@ -36,7 +37,7 @@ Needs iOS 18 or newer. Apple does not allow apps like this in the App Store, so 
 
 2. Get RustTube from it, sign and install. New versions show up there by themselves.
 
-Want a small window over other apps and skipped sponsors? Add the tweak [RustTube Extra](https://github.com/TrapNewz/RustTube-Extra) under **Tweaks** while you sign.
+Want PiP and SponsorBlock? Add the tweak [RustTube Extra](https://github.com/TrapNewz/RustTube-Extra) under **Tweaks** while you sign.
 
 ### Other tools
 

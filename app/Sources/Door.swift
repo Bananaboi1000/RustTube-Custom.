@@ -147,6 +147,7 @@ final class Door: NSObject {
 struct ExtraPage: View {
     @State private var door = Door.shared
     @Environment(\.palette) private var palette
+    @Environment(\.isGlass) private var isGlass
 
     var body: some View {
         Page(title: door.name ?? "") {
@@ -184,7 +185,7 @@ struct ExtraPage: View {
                         .foregroundStyle(palette[.onSecondaryContainer])
                         .padding(.horizontal, 14)
                         .frame(minWidth: 64, minHeight: 36)
-                        .background(palette[.secondaryContainer], in: Capsule())
+                        .background(palette[.secondaryContainer].opacity(isGlass ? 0.6 : 1), in: Capsule())
                 }
             }
             .row(palette)

@@ -19,6 +19,7 @@ enum Trying {
         case "look": Router.shared.show(.look)
         case "privacy": Router.shared.show(.privacy)
         case "about": Router.shared.show(.about)
+        case "updates": Router.shared.show(.updates)
         case "extra": Router.shared.show(.extra)
         default: break
         }
