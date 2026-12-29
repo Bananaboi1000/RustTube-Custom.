@@ -123,7 +123,10 @@ final class Places {
     private func news(of video: String) -> Told? {
         guard let told = told[video] else { return nil }
         guard let mine = all[video] else { return told }
-        return told.when > mine.when.addingTimeInterval(300) && abs(told.share - mine.share) > 0.02 ? told : nil
+        guard told.when > mine.when else { return nil }
+        // Further than here can only come from another app. Less can also be old.
+        let change = told.share - mine.share
+        return change > 0.02 || (change < -0.02 && told.when > mine.when.addingTimeInterval(300)) ? told : nil
     }
 
     /// How far it was watched, from 0 to 1.

@@ -213,8 +213,9 @@ final class PlayerModel: NSObject {
 
     /// YouTube knows to the second where the account stopped, maybe in another app.
     private func follow(to place: Double) {
-        guard let item, Watching.shared.goesOn, !isLive, !Places.shared.isFresh(item.id), place > 15,
-              abs(place - max(startAt, seconds)) > 10, length == 0 || place < length * 0.95,
+        let here = max(startAt, seconds)
+        guard let item, Watching.shared.goesOn, !isLive, place > 15, abs(place - here) > 10,
+              place > here || !Places.shared.isFresh(item.id), length == 0 || place < length * 0.95,
               // Later it would only be a surprise.
               -opened.timeIntervalSinceNow < 10
         else { return }
@@ -432,7 +433,11 @@ final class PlayerModel: NSObject {
                 hasEnded = false
                 startHistory()
             }
-            if status == .paused { keepPlace(isLeaving: false) }
+            if status == .paused {
+                keepPlace(isLeaving: false)
+                // Whoever pauses here may go on in another app.
+                report(isLast: true)
+            }
             updateLockScreen()
         }.store(in: &watching)
 
@@ -657,12 +662,18 @@ final class PlayerModel: NSObject {
     /// Once a minute is enough for YouTube to know where to go on.
     private func report(isLast: Bool) {
         guard let history, isLast || -history.last.timeIntervalSinceNow > 60, seconds > 1 else { return }
+        // Said already
+        guard abs(seconds - history.from) > 1 else { return }
         self.history?.last = Date()
         self.history?.from = seconds
         let seconds = seconds
+        // iOS freezes an app that was left. This asks for the moment the report needs.
+        let time = UIApplication.shared.beginBackgroundTask()
         Task {
-            guard let key = try? await Account.shared.key() else { return }
-            await YouTube.shared.report(history.addresses.progress, play: history.play, from: history.from, seconds: seconds, started: false, key: key)
+            if let key = try? await Account.shared.key() {
+                await YouTube.shared.report(history.addresses.progress, play: history.play, from: history.from, seconds: seconds, started: false, key: key)
+            }
+            if time != .invalid { UIApplication.shared.endBackgroundTask(time) }
         }
     }
 
