@@ -206,6 +206,7 @@ actor YouTube {
         let reply = try await send(ask)
         if ask.key == nil, visitor == nil { visitor = Core.text(rt_visitor, reply) }
         guard let feed: Feed = Core.value(ask.key == nil ? rt_feed : rt_mine, reply) else { throw Problem.unreadable }
+        if ask.key != nil { await Places.shared.hear(feed) }
         return feed
     }
 
@@ -355,14 +356,15 @@ actor YouTube {
     }
 
     /// One of the two reports that put a video into the account's history.
-    func report(_ address: String, play: String, seconds: Double, started: Bool, key: String) async {
+    func report(_ address: String, play: String, from: Double, seconds: Double, started: Bool, key: String) async {
         struct Report: Encodable {
             var address: String
             var play: String
+            var from: Double
             var seconds: Double
             var started: Bool
         }
-        let report = Report(address: address, play: play, seconds: seconds, started: started)
+        let report = Report(address: address, play: play, from: from, seconds: seconds, started: started)
         guard let input = try? JSONEncoder().encode(report),
               let url = Core.text(rt_report, input).flatMap({ URL(string: $0) })
         else { return }

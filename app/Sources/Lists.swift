@@ -144,16 +144,17 @@ private struct Progress: View {
     @Environment(\.palette) private var palette
 
     var body: some View {
-        if let place = places.all[video] {
+        if let share = places.share(of: video), share > 0 {
+            let isDone = share >= 0.95
             GeometryReader { area in
                 Rectangle().fill(.black.opacity(0.45))
                     .overlay(alignment: .leading) {
-                        Rectangle().fill(palette[.primary]).frame(width: area.size.width * (place.isDone ? 1 : place.share))
+                        Rectangle().fill(palette[.primary]).frame(width: area.size.width * (isDone ? 1 : share))
                     }
             }
             .frame(height: 5)
             .accessibilityElement()
-            .accessibilityLabel(place.isDone ? "Watched" : "\(Int(place.share * 100)) percent watched")
+            .accessibilityLabel(isDone ? "Watched" : "\(Int(share * 100)) percent watched")
         }
     }
 }

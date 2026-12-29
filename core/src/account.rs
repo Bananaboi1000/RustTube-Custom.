@@ -113,11 +113,14 @@ pub fn stamp(page: &str) -> Option<u64> {
     rest[..end].parse().ok()
 }
 
-/// Where YouTube wants to hear that a video was watched.
+/// Where YouTube wants to hear that a video was watched, and where the account
+/// left it.
 #[derive(Debug, PartialEq, Serialize)]
 pub struct History {
     pub started: String,
     pub progress: String,
+    /// The second to go on from, also after watching in another app.
+    pub start: Option<u64>,
 }
 
 pub fn history(reply: &Json) -> Option<History> {
@@ -131,6 +134,9 @@ pub fn history(reply: &Json) -> Option<History> {
     Some(History {
         started: address("videostatsPlaybackUrl")?,
         progress: address("videostatsWatchtimeUrl")?,
+        start: reply
+            .whole_at("playerConfig/playbackStartConfig/startSeconds")
+            .filter(|seconds| *seconds > 0),
     })
 }
 
@@ -190,7 +196,15 @@ mod tests {
             )
         };
         let youtube = reply("s.youtube.com");
-        assert!(history(&read(youtube.as_bytes()).unwrap()).is_some());
+        let found = history(&read(youtube.as_bytes()).unwrap()).unwrap();
+        assert_eq!(found.start, None);
+        let left = youtube.replacen(
+            '{',
+            r#"{"playerConfig":{"playbackStartConfig":{"startSeconds":754}},"#,
+            1,
+        );
+        let left = history(&read(left.as_bytes()).unwrap()).unwrap();
+        assert_eq!(left.start, Some(754));
         let strange = reply("example.org");
         assert_eq!(history(&read(strange.as_bytes()).unwrap()), None);
     }

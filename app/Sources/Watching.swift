@@ -49,7 +49,7 @@ final class Watching {
     }
 }
 
-/// Where each video was left, on this phone only.
+/// Where each video was left: on this phone, and in other apps with the same account.
 @MainActor @Observable
 final class Places {
     static let shared = Places()
@@ -68,6 +68,16 @@ final class Places {
     /// that the lists have nothing to do meanwhile.
     private(set) var all: [String: Place] = [:]
 
+    /// What the lists of the account say. Only in percent, and not kept on the disk.
+    private struct Told {
+        var share: Double
+        var when = Date()
+    }
+
+    private var told: [String: Told] = [:]
+    private var history: [Item] = []
+    @ObservationIgnored private var asked = Date.distantPast
+
     @ObservationIgnored private let file = URL.applicationSupportDirectory.appending(path: "places.json")
     /// Only the video that plays: quick to write every few seconds, and still there when
     /// the app is ended without a warning.
@@ -83,15 +93,59 @@ final class Places {
         }
     }
 
-    /// Where to go on, or nothing when it was finished.
-    func start(of video: String) -> Double? {
-        guard Watching.shared.goesOn, let place = all[video], !place.isDone else { return nil }
+    /// Reads the account's history, so that a video goes on where YouTube's own app
+    /// stopped.
+    func askYouTube() {
+        guard Account.shared.isSignedIn, Watching.shared.goesOn, -asked.timeIntervalSinceNow > 30 else { return }
+        asked = Date()
+        Task {
+            guard let key = try? await Account.shared.key(), let feed = try? await YouTube.shared.mine("history", key: key) else {
+                asked = .distantPast
+                return
+            }
+            history = feed.blocks.flatMap(\.items).filter { $0.kind == .video && !$0.live }
+        }
+    }
+
+    func hear(_ feed: Feed) {
+        guard Watching.shared.goesOn else { return }
+        var new = told
+        for item in feed.blocks.flatMap(\.items) {
+            if let watched = item.watched { new[item.id] = Told(share: Double(watched) / 100) }
+        }
+        if !new.isEmpty { told = new }
+    }
+
+    /// It takes YouTube a moment to hear from this phone. Until then the phone knows better.
+    func isFresh(_ video: String) -> Bool { all[video].map { -$0.when.timeIntervalSinceNow < 300 } ?? false }
+
+    /// What YouTube says, if it is news.
+    private func news(of video: String) -> Told? {
+        guard let told = told[video] else { return nil }
+        guard let mine = all[video] else { return told }
+        return told.when > mine.when.addingTimeInterval(300) && abs(told.share - mine.share) > 0.02 ? told : nil
+    }
+
+    /// How far it was watched, from 0 to 1.
+    func share(of video: String) -> Double? { news(of: video)?.share ?? all[video]?.share }
+
+    /// Where to go on, or nothing when it was finished or hardly begun.
+    func start(of item: Item) -> Double? {
+        guard Watching.shared.goesOn else { return nil }
+        if let news = news(of: item.id) {
+            guard news.share < 0.95, let length = all[item.id]?.length ?? item.seconds else { return nil }
+            return news.share * length > 15 ? news.share * length : nil
+        }
+        guard let place = all[item.id], !place.isDone else { return nil }
         return place.seconds
     }
 
-    /// Not finished yet, the last one first.
+    /// Not finished yet, the last one first. After those from here come the ones that
+    /// were only watched elsewhere.
     var unfinished: [Item] {
-        all.values.filter { !$0.isDone }.sorted { $0.when > $1.when }.prefix(12).map(\.item)
+        let mine = all.values.sorted { $0.when > $1.when }.map(\.item)
+        let others = history.filter { all[$0.id] == nil && share(of: $0.id) ?? 0 > 0.02 }
+        return Array((mine + others).filter { share(of: $0.id) ?? 1 < 0.95 }.prefix(12))
     }
 
     /// The first seconds never count. Opening a video for a moment must not throw away
@@ -110,7 +164,13 @@ final class Places {
 
     func forget() {
         all = [:]
+        forgetAccount()
         write()
+    }
+
+    /// What came from the account goes with it.
+    func forgetAccount() {
+        (told, history, asked) = ([:], [], .distantPast)
     }
 
     private func write() {
@@ -144,7 +204,7 @@ struct WatchingPage: View {
         Page(title: "Watching") {
             Rows(title: "Playing") {
                 toggle("Autoplay", "The next video starts by itself.", $watching.autoplays)
-                toggle("Go on where you stopped", "Remembered on this iPhone. Turning it off forgets all places.", $watching.goesOn)
+                toggle("Go on where you stopped", "Also after watching in YouTube's own app, with your account. Turning it off forgets all places on this iPhone.", $watching.goesOn)
                 toggle("Dislikes", "From Return YouTube Dislike, which gets to know the video.", $watching.showsDislikes)
             }
             Rows(title: "Usual quality and speed") {

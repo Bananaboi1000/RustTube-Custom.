@@ -33,6 +33,7 @@ final class Router {
         case look
         case privacy
         case about
+        case extra
     }
 
     var tab = Tab.home
@@ -167,6 +168,7 @@ struct HomeScreen: View {
         .onChange(of: account.isSignedIn) {
             store.open(nil)
             store.load()
+            Places.shared.askYouTube()
         }
     }
 

@@ -15,9 +15,14 @@ struct RustTubeApp: App {
 
 final class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ app: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        #if DEBUG
+        // For trying the tweak in a simulator, where nobody can sign it into the app
+        if let extra = Bundle.main.path(forResource: "RustTubeExtra", ofType: "dylib") { Trying.load(extra) }
+        #endif
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         // Shakes hands with YouTube now, so the first video does not wait for it.
         Task { _ = await YouTube.shared.visitorCode() }
+        Places.shared.askYouTube()
         return true
     }
 
@@ -151,6 +156,7 @@ private struct TabPage: View {
         case .look: LookPage()
         case .privacy: PrivacyPage()
         case .about: AboutPage()
+        case .extra: ExtraPage()
         }
     }
 }

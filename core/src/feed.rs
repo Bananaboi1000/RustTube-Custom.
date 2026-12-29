@@ -37,6 +37,8 @@ pub struct Item {
     /// "13:59:10" for a video, "9 lessons" for a playlist.
     pub length: Option<String>,
     pub live: bool,
+    /// How much of it the account has watched, in percent.
+    pub watched: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -270,7 +272,20 @@ fn video(v: &Json) -> Option<Item> {
             .or_else(|| overlay?.words_at("text"))
             .filter(|_| !live && style != "SHORTS"),
         live,
+        watched: watched(v),
     })
+}
+
+/// The red line under a picture. The older layouts and the newest one name it differently.
+fn watched(v: &Json) -> Option<u64> {
+    let percent = v
+        .find("thumbnailOverlayResumePlaybackRenderer")
+        .and_then(|o| o.whole_at("percentDurationWatched"))
+        .or_else(|| {
+            v.find("thumbnailOverlayProgressBarViewModel")?
+                .whole_at("startPercent")
+        })?;
+    Some(percent.min(100))
 }
 
 fn channel_id(near: &Json) -> Option<String> {
@@ -339,6 +354,7 @@ fn lockup(v: &Json) -> Option<Item> {
         age,
         length: badge.and_then(|b| b.words_at("text")).filter(|_| !live),
         live,
+        watched: watched(v),
     })
 }
 
@@ -377,6 +393,7 @@ fn short(v: &Json) -> Option<Item> {
         age: shorts_line(v).1,
         length: None,
         live: false,
+        watched: None,
     })
 }
 
@@ -450,6 +467,7 @@ fn tile(v: &Json) -> Option<Item> {
             .and_then(|o| o.words_at("text"))
             .filter(|_| !live && style != "SHORTS"),
         live,
+        watched: watched(v),
     })
 }
 
@@ -465,6 +483,7 @@ fn old_short(v: &Json) -> Option<Item> {
         age: None,
         length: None,
         live: false,
+        watched: None,
     })
 }
 
@@ -492,6 +511,7 @@ fn channel(v: &Json) -> Option<Item> {
         age: None,
         length: None,
         live: false,
+        watched: None,
     })
 }
 
@@ -527,6 +547,7 @@ fn playlist(v: &Json) -> Option<Item> {
             .words_at("videoCountText")
             .or_else(|| Some(format!("{} videos", v.whole_at("videoCount")?))),
         live: false,
+        watched: None,
     })
 }
 

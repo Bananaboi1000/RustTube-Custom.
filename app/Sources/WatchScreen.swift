@@ -234,10 +234,16 @@ private struct Timeline: View {
     @Binding var dragged: Double?
     var touched: () -> Void
     @State private var model = PlayerModel.shared
+    @State private var door = Door.shared
 
     private var gaps: [Double] {
         guard model.length > 0, let chapters = model.page?.chapters else { return [] }
         return chapters.dropFirst().map { $0.start / model.length }
+    }
+
+    private var marks: [WavyBar.Mark] {
+        guard model.length > 0 else { return [] }
+        return door.marks.map { WavyBar.Mark(start: $0.start / model.length, end: $0.end / model.length, color: $0.color) }
     }
 
     var body: some View {
@@ -264,6 +270,7 @@ private struct Timeline: View {
                     value: model.length > 0 ? min(model.seconds / model.length, 1) : 0,
                     // No waves nobody sees
                     isPlaying: model.isPlaying && !model.isWaiting && isVisible,
+                    marks: marks,
                     gaps: gaps,
                     seek: { model.seek(to: $0 * model.length) },
                     dragged: {
@@ -285,6 +292,7 @@ private struct Controls: View {
     var insets: EdgeInsets
     var minimize: () -> Void
     @State private var model = PlayerModel.shared
+    @State private var door = Door.shared
     @State private var isShown = true
     @State private var hiding: Task<Void, Never>?
     @State private var dragged: Double?
@@ -349,7 +357,7 @@ private struct Controls: View {
             CaptionLine(isWide: isWide, isRaised: isVisible)
             if model.isHeld { pill("2×", "forward.fill").frame(maxHeight: .infinity, alignment: .top).padding(.top, 14) }
             if let level { pill("\(Int(level.value * 100)) %", level.icon) }
-            if let next = model.upNext { UpNext(item: next) }
+            if let next = model.upNext { UpNext(item: next) } else if let answer = door.answer { show(answer) }
         }
         .onAppear(perform: hideLater)
         .onDisappear {
@@ -361,6 +369,19 @@ private struct Controls: View {
     }
 
     private var isVisible: Bool { isShown || model.problem != nil }
+
+    /// "Skip sponsor" and the like, from a tweak.
+    private func show(_ answer: Door.Answer) -> some View {
+        Button(action: answer.action) { Label(answer.words, systemImage: answer.icon) }
+            .buttonStyle(MaterialButton())
+            .lineLimit(1)
+            .transition(.move(edge: .trailing).combined(with: .opacity))
+            // Upright there is little room: with the controls it goes between the buttons at the top.
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: isShown && !isWide ? .top : .bottomTrailing)
+            .padding(.horizontal, isWide ? max(insets.trailing, 16) : isShown ? 96 : 12)
+            .padding(.top, 2)
+            .padding(.bottom, isShown ? 76 : 16)
+    }
 
     /// The first tap does something at once. Waiting for a second one would make the
     /// app feel slow, so a second one takes the first back and jumps instead.
@@ -474,6 +495,7 @@ private struct Controls: View {
             round("chevron.down", "Make small", action: minimize)
             if isWide { Text(model.item?.title ?? "").font(.title2).lineLimit(1) }
             Spacer()
+            ForEach(door.buttons) { extra in round(extra.icon, extra.name, action: extra.action) }
             Menu {
                 Picker("Quality", selection: Binding(get: { model.limit }, set: { model.choose($0) })) {
                     Text("Automatic").tag(Int?.none)

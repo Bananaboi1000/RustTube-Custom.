@@ -103,9 +103,10 @@ fn the_newest_layout_is_read_too() {
         "contentType": "LOCKUP_CONTENT_TYPE_VIDEO",
         "contentImage": { "thumbnailViewModel": {
             "image": { "sources": [{ "url": "https://i.ytimg.com/c.jpg", "width": 336 }] },
-            "overlays": [{ "thumbnailBottomOverlayViewModel": { "badges": [
-                { "thumbnailBadgeViewModel": { "text": "1:22:05", "badgeStyle": "THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT" } }
-            ]}}],
+            "overlays": [{ "thumbnailBottomOverlayViewModel": {
+                "progressBar": { "thumbnailOverlayProgressBarViewModel": { "startPercent": 62 } },
+                "badges": [{ "thumbnailBadgeViewModel": { "text": "1:22:05", "badgeStyle": "THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT" } }],
+            }}],
         }},
         "metadata": { "lockupMetadataViewModel": {
             "title": { "content": "Three" },
@@ -126,6 +127,7 @@ fn the_newest_layout_is_read_too() {
     assert_eq!(item.views.as_deref(), Some("31M views"));
     assert_eq!(item.age.as_deref(), Some("7d ago"));
     assert_eq!(item.length.as_deref(), Some("1:22:05"));
+    assert_eq!(item.watched, Some(62));
     assert_eq!(item.channel.as_ref().unwrap().id.as_deref(), Some("UCbob"));
 }
 
@@ -137,7 +139,8 @@ fn tile(id: &str, kind: &str) -> Value {
         "header": { "tileHeaderRenderer": {
             "thumbnail": { "thumbnails": [{ "url": "https://i.ytimg.com/t.jpg", "width": 640 }] },
             "thumbnailOverlays": [
-                { "thumbnailOverlayTimeStatusRenderer": { "text": { "simpleText": "4:05" }, "style": "DEFAULT" } }
+                { "thumbnailOverlayTimeStatusRenderer": { "text": { "simpleText": "4:05" }, "style": "DEFAULT" } },
+                { "thumbnailOverlayResumePlaybackRenderer": { "percentDurationWatched": 37 } }
             ],
         }},
         "metadata": { "tileMetadataRenderer": {
@@ -181,6 +184,8 @@ fn the_pages_of_an_account_become_one_list() {
     assert_eq!(mine.views.as_deref(), Some("9K views"));
     assert_eq!(mine.age.as_deref(), Some("2 days ago"));
     assert_eq!(mine.length.as_deref(), Some("4:05"));
+    // Goes on where another app stopped
+    assert_eq!(mine.watched, Some(37));
 }
 
 #[test]

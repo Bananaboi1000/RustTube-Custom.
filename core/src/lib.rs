@@ -152,9 +152,9 @@ functions! {
     /// What [`request::report`] needs in, the address to call out, as text.
     rt_report(input) {
         #[derive(Deserialize)]
-        struct Report { address: String, play: String, seconds: f64, started: bool }
+        struct Report { address: String, play: String, from: f64, seconds: f64, started: bool }
         let r: Report = from(input)?;
-        request::report(&r.address, &r.play, r.seconds, r.started).map(String::into_bytes)
+        request::report(&r.address, &r.play, r.from, r.seconds, r.started).map(String::into_bytes)
     }
 
     /// The reply of Return YouTube Dislike in, [`votes::Votes`] out.

@@ -5,6 +5,10 @@
 import SwiftUI
 
 enum Trying {
+    static func load(_ library: String) {
+        if dlopen(library, RTLD_NOW) == nil { print("The tweak did not load: \(String(cString: dlerror()))") }
+    }
+
     /// `-tab you -page look -query "rust" -demo YES`
     @MainActor
     static func start() {
@@ -15,6 +19,7 @@ enum Trying {
         case "look": Router.shared.show(.look)
         case "privacy": Router.shared.show(.privacy)
         case "about": Router.shared.show(.about)
+        case "extra": Router.shared.show(.extra)
         default: break
         }
         if wish.bool(forKey: "demo") { PlayerModel.shared.openDemo(small: wish.bool(forKey: "small")) }

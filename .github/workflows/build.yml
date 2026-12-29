@@ -63,6 +63,24 @@ jobs:
           path: build/RustTube-simulator.tar.gz
           archive: false
 
+      # The same app with the tweak RustTube Extra in it, for trying both together
+      - uses: actions/checkout@v5
+        with:
+          repository: TrapNewz/RustTube-Extra
+          path: build/extra
+
+      - name: Pack the simulator app with the tweak
+        run: |
+          mkdir -p build/with-extra
+          cp -R build/sim/Build/Products/Debug-iphonesimulator/RustTube.app build/with-extra/
+          build/extra/Scripts/build-for-simulator.sh build/with-extra/RustTube.app/RustTubeExtra.dylib
+          tar -czf build/RustTube-with-extra-simulator.tar.gz -C build/with-extra RustTube.app
+
+      - uses: actions/upload-artifact@v7
+        with:
+          path: build/RustTube-with-extra-simulator.tar.gz
+          archive: false
+
       - name: Take pictures
         run: ./tools/pictures.sh build/sim/Build/Products/Debug-iphonesimulator/RustTube.app build/pictures
 

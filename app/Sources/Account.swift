@@ -108,6 +108,7 @@ final class Account {
         saved = nil
         Keychain.delete()
         HomeStore.forgetSaved()
+        Places.shared.forgetAccount()
         withAnimation(Motion.spatial) { state = .signedOut }
     }
 

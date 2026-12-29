@@ -397,14 +397,18 @@ pub fn visitor(reply: &[u8]) -> Option<String> {
 /// Two short reports let a video appear in the history and count for the
 /// recommendations: one when it starts, one with how far it got. They are the
 /// only reports the app ever sends, and only with an account.
-/// `play` is a fresh code for each time a video is played.
-pub fn report(address: &str, play: &str, seconds: f64, started: bool) -> Option<String> {
+/// `play` is a fresh code for each time a video is played, `from` where the part
+/// begins that was watched since the last report.
+pub fn report(address: &str, play: &str, from: f64, seconds: f64, started: bool) -> Option<String> {
     let mark = if address.contains('?') { '&' } else { '?' };
     let at = format!("{:.3}", seconds.max(0.0));
     let span = if started {
         String::new()
     } else {
-        format!("&st=0&et={at}")
+        // Every report counts as the last one. SmartTube found out that YouTube
+        // otherwise forgets the place, and other apps start from the beginning.
+        let from = from.clamp(0.0, seconds.max(0.0));
+        format!("&st={from:.3}&et={at}&final=1")
     };
     is_id(play).then(|| format!("{address}{mark}ver=2&cpn={play}&cmt={at}&el=detailpage{span}"))
 }
@@ -493,13 +497,20 @@ mod tests {
 
     #[test]
     fn reports_say_how_far_the_video_got() {
-        let started = report("https://s.youtube.com/a?b=1", "abc", 0.0, true).unwrap();
+        let started = report("https://s.youtube.com/a?b=1", "abc", 0.0, 0.0, true).unwrap();
         assert_eq!(
             started,
             "https://s.youtube.com/a?b=1&ver=2&cpn=abc&cmt=0.000&el=detailpage"
         );
-        let later = report("https://s.youtube.com/a", "abc", 61.5, false).unwrap();
-        assert!(later.ends_with("a?ver=2&cpn=abc&cmt=61.500&el=detailpage&st=0&et=61.500"));
-        assert_eq!(report("https://s.youtube.com/a", "a&b", 1.0, true), None);
+        let later = report("https://s.youtube.com/a", "abc", 20.0, 61.5, false).unwrap();
+        assert!(
+            later.ends_with("a?ver=2&cpn=abc&cmt=61.500&el=detailpage&st=20.000&et=61.500&final=1")
+        );
+        let back = report("https://s.youtube.com/a", "abc", 90.0, 30.0, false).unwrap();
+        assert!(back.ends_with("&st=30.000&et=30.000&final=1"));
+        assert_eq!(
+            report("https://s.youtube.com/a", "a&b", 0.0, 1.0, true),
+            None
+        );
     }
 }

@@ -57,14 +57,18 @@ final class PlayerModel: NSObject {
     @ObservationIgnored private var starting: Task<Void, Never>?
 
     @ObservationIgnored let surface = PlayerSurface()
-    @ObservationIgnored private let player = AVPlayer()
+    @ObservationIgnored let player = AVPlayer()
     @ObservationIgnored private var playlists: Playlists?
     @ObservationIgnored private var ways: [Way] = []
     @ObservationIgnored private var opening: Task<Void, Never>?
     @ObservationIgnored private var watching: Set<AnyCancellable> = []
     @ObservationIgnored private var watchingItem: Set<AnyCancellable> = []
     @ObservationIgnored private var history: History?
+    /// Asks the account about the video that was just opened.
+    @ObservationIgnored private var asking: Task<HistoryAddresses?, Never>?
     @ObservationIgnored private var startAt = 0.0
+    /// Plays from where it should, so that jumps count from here on.
+    var isSettled: Bool { startAt == 0 && player.currentItem?.status == .readyToPlay }
     /// While it jumps, the player still tells the old time.
     @ObservationIgnored private var isJumping = false
     /// The second that was saved last.
@@ -88,6 +92,8 @@ final class PlayerModel: NSObject {
     private struct History {
         var addresses: HistoryAddresses
         var play: String
+        /// Everything up to here was reported already.
+        var from: Double
         var last = Date()
     }
 
@@ -118,9 +124,11 @@ final class PlayerModel: NSObject {
         item = new
         queue.removeAll { $0.id == new.id }
         self.isOpen = isOpen
-        startAt = Places.shared.start(of: new.id) ?? 0
+        startAt = Places.shared.start(of: new) ?? 0
+        askAccount(new.id)
         limit = Watching.shared.usualLimit
         speed = Float(Watching.shared.usualSpeed)
+        NotificationCenter.default.post(name: Door.videoChanged, object: nil)
         load(new)
         if Watching.shared.showsDislikes {
             Task {
@@ -152,6 +160,7 @@ final class PlayerModel: NSObject {
         item = nil
         isOpen = false
         (queue, before) = ([], [])
+        NotificationCenter.default.post(name: Door.videoChanged, object: nil)
         set(.never)
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
@@ -166,6 +175,7 @@ final class PlayerModel: NSObject {
         (votes, upNext, standing) = (nil, nil, nil)
         (captions, caption, lines, isHeld) = ([], nil, [], false)
         chapter = nil
+        asking = nil
         watchingItem = []
         player.replaceCurrentItem(with: nil)
         (page, pageProblem, problem, history, playlists) = (nil, nil, nil, nil, nil)
@@ -184,6 +194,32 @@ final class PlayerModel: NSObject {
             async let page: Void = loadPage(item.id)
             _ = await (video, page)
         }
+    }
+
+    /// Only with a history: without one YouTube doesn't get to know what is open.
+    private func askAccount(_ id: String) {
+        guard Account.shared.isSignedIn, Account.shared.keepsHistory else { return }
+        let asking = Task { () -> HistoryAddresses? in
+            guard let key = try? await Account.shared.key() else { return nil }
+            return await YouTube.shared.historyAddresses(id, key: key)
+        }
+        self.asking = asking
+        let before = jumps
+        Task {
+            guard let place = await asking.value?.start, item?.id == id, before == jumps else { return }
+            follow(to: place)
+        }
+    }
+
+    /// YouTube knows to the second where the account stopped, maybe in another app.
+    private func follow(to place: Double) {
+        guard let item, Watching.shared.goesOn, !isLive, !Places.shared.isFresh(item.id), place > 15,
+              abs(place - max(startAt, seconds)) > 10, length == 0 || place < length * 0.95,
+              // Later it would only be a surprise.
+              -opened.timeIntervalSinceNow < 10
+        else { return }
+        note("YouTube goes on at \(place)")
+        if player.currentItem?.status == .readyToPlay, startAt == 0 { seek(to: place) } else { startAt = place }
     }
 
     private func loadVideo(_ id: String) async {
@@ -424,12 +460,13 @@ final class PlayerModel: NSObject {
             report(isLast: true)
             keepPlace(isLeaving: true)
             // iOS stops a video nobody can see. Without a picture it is only
-            // sound, and that goes on.
-            surface.playerLayer.player = nil
+            // sound, and that goes on. A small window of a tweak still shows it.
+            if Door.shared.keepsPicture?() != true { surface.playerLayer.player = nil }
         }.store(in: &watching)
         center.publisher(for: UIApplication.willEnterForegroundNotification).sink { [weak self] _ in
             guard let self else { return }
             surface.playerLayer.player = player
+            Places.shared.askYouTube()
         }.store(in: &watching)
     }
 
@@ -606,15 +643,14 @@ final class PlayerModel: NSObject {
     private func startHistory() {
         guard let item, history == nil else { return }
         Watched.add(item.id)
-        guard Account.shared.isSignedIn, Account.shared.keepsHistory else { return }
+        guard let asking else { return }
         let play = String((0..<16).map { _ in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_".randomElement()! })
         Task {
-            guard let key = try? await Account.shared.key(),
-                  let addresses = await YouTube.shared.historyAddresses(item.id, key: key),
+            guard let addresses = await asking.value, let key = try? await Account.shared.key(),
                   self.item?.id == item.id, history == nil
             else { return }
-            history = History(addresses: addresses, play: play)
-            await YouTube.shared.report(addresses.started, play: play, seconds: seconds, started: true, key: key)
+            history = History(addresses: addresses, play: play, from: seconds)
+            await YouTube.shared.report(addresses.started, play: play, from: seconds, seconds: seconds, started: true, key: key)
         }
     }
 
@@ -622,10 +658,11 @@ final class PlayerModel: NSObject {
     private func report(isLast: Bool) {
         guard let history, isLast || -history.last.timeIntervalSinceNow > 60, seconds > 1 else { return }
         self.history?.last = Date()
+        self.history?.from = seconds
         let seconds = seconds
         Task {
             guard let key = try? await Account.shared.key() else { return }
-            await YouTube.shared.report(history.addresses.progress, play: history.play, seconds: seconds, started: false, key: key)
+            await YouTube.shared.report(history.addresses.progress, play: history.play, from: history.from, seconds: seconds, started: false, key: key)
         }
     }
 

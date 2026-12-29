@@ -59,6 +59,15 @@ struct Item: Codable, Hashable, Identifiable, Sendable {
     var age: String?
     var length: String?
     var live: Bool
+    /// How much of it the account has watched, in percent.
+    var watched: Int?
+
+    /// The length as a number, from "13:59:10".
+    var seconds: Double? {
+        guard kind == .video, let parts = length?.split(separator: ":"), parts.count > 1 else { return nil }
+        let numbers = parts.compactMap { Double($0) }
+        return numbers.count == parts.count ? numbers.reduce(0) { $0 * 60 + $1 } : nil
+    }
 
     /// "1.4M views · 3 years ago"
     var details: String { [views, age].compactMap { $0 }.joined(separator: " · ") }
@@ -188,4 +197,6 @@ struct SignInKey: Codable, Sendable {
 struct HistoryAddresses: Codable, Sendable {
     var started: String
     var progress: String
+    /// Where the account left the video, to the second.
+    var start: Double?
 }

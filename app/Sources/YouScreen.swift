@@ -5,6 +5,7 @@ import SwiftUI
 
 struct YouScreen: View {
     @State private var account = Account.shared
+    @State private var door = Door.shared
     @Environment(\.palette) private var palette
     @Environment(\.bottomRoom) private var bottomRoom
 
@@ -23,6 +24,7 @@ struct YouScreen: View {
                 Rows(title: "Settings") {
                     row("Watching", "play.rectangle", .watching)
                     row("Look", "paintpalette", .look)
+                    if let name = door.name { row(name, "puzzlepiece.extension", .extra) }
                     row("Privacy", "hand.raised", .privacy)
                     row("About RustTube", "info.circle", .about)
                 }
@@ -303,7 +305,7 @@ struct PrivacyPage: View {
                 fact("Return YouTube Dislike", "Counts the dislikes. It gets the id of each video you open, but not your name. You can turn it off under Watching.")
             }
             Rows(title: "Good to know") {
-                fact("Where you stopped", "Kept on this iPhone only, for up to 100 videos. You can turn it off under Watching.")
+                fact("Where you stopped", "Kept on this iPhone for up to 100 videos. With an account and a watch history YouTube knows it, too, so that you can go on in either app. You can turn it off under Watching.")
                 fact("What YouTube still sees", "Your internet address, as every website does, and with an account what you like, subscribe to and watch. Return YouTube Dislike sees your internet address, too.")
             }
         }
@@ -323,12 +325,12 @@ struct AboutPage: View {
             }
             Rows(title: "On GitHub") {
                 link("RustTube", "This app. Open source, GPL-3.0", "https://github.com/TrapNewz/RustTube-iOS")
-                link("RustTube Extra", "The tweak for YouTube's own app: skips sponsors, downloads, small window and more", "https://github.com/TrapNewz/RustTube-Extra")
+                link("RustTube Extra", "The tweak for RustTube and YouTube's own app: skips sponsors, small window and more", "https://github.com/TrapNewz/RustTube-Extra")
             }
-            Rows(title: "Add the tweak to YouTube") {
+            Rows(title: "Add the tweak to RustTube or YouTube") {
                 link("1. Get the tweak", "Download RustTubeExtra.deb from GitHub.", "https://github.com/TrapNewz/RustTube-Extra/releases")
-                Explained(name: "2. Open Feather", words: "Import your own YouTube IPA, one without other tweaks, and start signing it.").row(palette)
-                Explained(name: "3. Add the file", words: "Choose Tweaks, add RustTubeExtra.deb, then sign and install.").row(palette)
+                Explained(name: "2. Open Feather", words: "Start signing RustTube, or your own YouTube IPA without other tweaks.").row(palette)
+                Explained(name: "3. Add the file", words: "Choose Tweaks, add RustTubeExtra.deb, then sign and install. In RustTube it shows up under You.").row(palette)
             }
             Rows(title: "Thanks to") {
                 link("Opaline by verback2308", "Showed how to play videos and sign in. GPL-3.0", "https://github.com/verback2308/Opaline")
