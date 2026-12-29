@@ -257,19 +257,35 @@ struct ShortsScreen: View {
                 if model.items.isEmpty {
                     Waiting(problem: model.problem) { model.more() }.frame(width: area.size.width, height: area.size.height)
                 } else {
-                    ScrollView {
-                        LazyVStack(spacing: 0) {
-                            ForEach(model.items) { item in
-                                ShortPage(item: item, isShown: isShown, width: area.size.width, room: room)
-                                    .frame(width: area.size.width, height: area.size.height)
-                                    .clipped()
+                    ScrollViewReader { pages in
+                        ScrollView {
+                            LazyVStack(spacing: 0) {
+                                ForEach(model.items) { item in
+                                    ShortPage(item: item, isShown: isShown, width: area.size.width, room: room)
+                                        .frame(width: area.size.width, height: area.size.height)
+                                        .clipped()
+                                }
                             }
+                            .scrollTargetLayout()
                         }
-                        .scrollTargetLayout()
+                        .scrollTargetBehavior(.paging)
+                        .scrollPosition(id: $current)
+                        .scrollIndicators(.hidden)
+                        // iOS can take a finger away in the middle, and then the glide just ends.
+                        // Nothing may ever rest between two pages.
+                        .onScrollPhaseChange { before, phase, scroll in
+                            // Once is enough: its own slide ends here, too.
+                            guard phase == .idle, before != .animating, area.size.height > 0 else { return }
+                            let place = (scroll.geometry.contentOffset.y + scroll.geometry.contentInsets.top) / area.size.height
+                            let nearest = Int(place.rounded())
+                            guard abs(place - place.rounded()) * area.size.height > 1, model.items.indices.contains(nearest) else { return }
+                            withAnimation(Motion.spatial) { pages.scrollTo(model.items[nearest].id, anchor: .top) }
+                        }
+                        .onChange(of: isActive) {
+                            if isActive, let id = model.item?.id ?? current { pages.scrollTo(id, anchor: .top) }
+                        }
+                        .onChange(of: area.size) { if let current { pages.scrollTo(current, anchor: .top) } }
                     }
-                    .scrollTargetBehavior(.paging)
-                    .scrollPosition(id: $current)
-                    .scrollIndicators(.hidden)
                 }
             }
             .ignoresSafeArea()
