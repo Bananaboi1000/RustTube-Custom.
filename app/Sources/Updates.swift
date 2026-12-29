@@ -1,5 +1,6 @@
-// Looks whether there is a newer RustTube, when someone asks for it. The answer is the
-// list that Feather reads, too. Installing stays with the app that signs.
+// Looks whether there is a newer RustTube: when someone asks, and once a day by itself,
+// which can be turned off. The answer is the list that Feather reads, too. Installing
+// stays with the app that signs.
 
 import SwiftUI
 
@@ -7,9 +8,10 @@ import SwiftUI
 final class Updates {
     static let shared = Updates()
 
-    struct Version: Equatable {
+    struct Version: Equatable, Identifiable {
         var number: String
         var news: String
+        var id: String { number }
     }
 
     enum State: Equatable {
@@ -18,6 +20,12 @@ final class Updates {
     }
 
     private(set) var state = State.unknown
+    /// What the popup is about, while there is one.
+    var offer: Version?
+    /// Look once a day, and say so when there is something new.
+    var tells = UserDefaults.standard.object(forKey: "tellsUpdates") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(tells, forKey: "tellsUpdates") }
+    }
 
     static let mine = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
     static let page = URL(string: "https://github.com/TrapNewz/RustTube-iOS/releases/tag/feather")
@@ -29,10 +37,29 @@ final class Updates {
         let answer = await Self.ask(list)
         withAnimation(Motion.spatial) {
             guard let answer else { return state = .failed }
-            // By numbers, so that 0.3.10 is newer than 0.3.9.
-            let isNewer = answer.number.compare(Self.mine, options: .numeric) == .orderedDescending
-            state = isNewer ? .there(answer) : .newest
+            state = Self.isNewer(answer) ? .there(answer) : .newest
         }
+    }
+
+    /// Each version is offered once. After that it can be found under Updates.
+    func look() async {
+        let saved = UserDefaults.standard
+        let last = saved.double(forKey: "lookedForUpdates")
+        let now = Date.now.timeIntervalSince1970
+        // A clock that was set back must not stop it for good.
+        guard tells, offer == nil, now - last > 86400 || last > now, let list = Self.list else { return }
+        guard let answer = await Self.ask(list) else { return }
+        saved.set(now, forKey: "lookedForUpdates")
+        guard tells, Self.isNewer(answer), saved.string(forKey: "offeredUpdate") != answer.number else { return }
+        state = .there(answer)
+        offer = answer
+    }
+
+    func wasShown(_ version: Version) { UserDefaults.standard.set(version.number, forKey: "offeredUpdate") }
+
+    /// By numbers, so that 0.3.10 is newer than 0.3.9.
+    private static func isNewer(_ version: Version) -> Bool {
+        version.number.compare(mine, options: .numeric) == .orderedDescending
     }
 
     /// Without cookies and without anything kept, like everything else in the app.
@@ -57,6 +84,57 @@ final class Updates {
               let version = (try? JSONDecoder().decode(Source.self, from: data))?.apps.first?.versions.first
         else { return nil }
         return Version(number: version.version, news: version.localizedDescription ?? "")
+    }
+}
+
+/// The popup.
+struct UpdateSheet: View {
+    var version: Updates.Version
+    @State private var height: CGFloat = 380
+    @Environment(\.palette) private var palette
+    @Environment(\.openURL) private var openURL
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(spacing: 18) {
+            Image("Crab").resizable().scaledToFit().frame(width: 72).accessibilityHidden(true)
+            Text("RustTube \(version.number) is here")
+                .font(.headline1)
+                .foregroundStyle(palette[.onSurface])
+                .accessibilityAddTraits(.isHeader)
+            if !version.news.isEmpty {
+                Text(version.news).font(.words).foregroundStyle(palette[.onSurface])
+            }
+            Text("Get it in Feather or from GitHub, and install it over this one.")
+                .font(.small)
+                .foregroundStyle(palette[.onSurfaceVariant])
+            HStack(spacing: 10) {
+                Button("Later") { dismiss() }.buttonStyle(MaterialButton(height: 52))
+                Button("Open GitHub") {
+                    if let page = Updates.page { openURL(page) }
+                    dismiss()
+                }
+                .buttonStyle(MaterialButton(look: .filled, height: 52))
+            }
+            .glassGroup(10)
+            Button("Don't tell me about updates") {
+                Updates.shared.tells = false
+                dismiss()
+            }
+            .buttonStyle(MaterialButton(look: .plain))
+        }
+        .multilineTextAlignment(.center)
+        .padding(.horizontal, 24)
+        .padding(.top, 32)
+        .padding(.bottom, 12)
+        .frame(maxWidth: .infinity)
+        .fixedSize(horizontal: false, vertical: true)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+        .frame(maxHeight: .infinity, alignment: .top)
+        .sheetPaper(palette[.surfaceContainer])
+        .presentationDetents([.height(height)])
+        .presentationCornerRadius(32)
+        .onAppear { Updates.shared.wasShown(version) }
     }
 }
 
@@ -100,6 +178,13 @@ struct UpdatesPage: View {
             Button("Check for updates") { Task { await updates.check() } }
                 .buttonStyle(MaterialButton(look: isThere ? .tonal : .filled, height: 52))
                 .disabled(updates.state == .asking)
+            Rows(title: nil) {
+                Toggle(isOn: $updates.tells) {
+                    Explained(name: "Tell me about updates", words: "Looks once a day and shows each new version once.")
+                }
+                .toggleStyle(MaterialSwitch())
+                .row(palette)
+            }
         }
     }
 

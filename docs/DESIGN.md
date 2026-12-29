@@ -63,6 +63,7 @@ There is no ad blocker, because nothing has to be blocked. The core picks videos
 
 - Requests about the account carry its key. Searching, video pages and streams never do; a test checks that.
 - No cookies, and a new visitor code each time the app starts.
+- Once a day GitHub is asked for the newest version, without anything about the person. There is a switch.
 - Two reports can be sent per video, "started" and "got this far", so that history and recommendations work. Only with an account, and there is a switch.
 - YouTube still sees the internet address, and what someone does with their account.
 

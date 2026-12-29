@@ -61,7 +61,9 @@ extension View {
 private struct Main: View {
     @State private var router = Router.shared
     @State private var model = PlayerModel.shared
+    @State private var updates = Updates.shared
     @Environment(\.palette) private var palette
+    @Environment(\.scenePhase) private var phase
 
     private let dock: CGFloat = 64
     private var isLarge: Bool { model.item != nil && model.isOpen }
@@ -105,6 +107,16 @@ private struct Main: View {
             }
         }
         .ignoresSafeArea(.keyboard, edges: .bottom)
+        // Never over a large video: it waits until that is small or closed.
+        .sheet(item: Binding(get: { isLarge ? nil : updates.offer }, set: { updates.offer = $0 })) {
+            UpdateSheet(version: $0).themed()
+        }
+        .task(id: phase) {
+            guard phase == .active else { return }
+            // The first page comes first.
+            try? await Task.sleep(for: .seconds(3))
+            if !Task.isCancelled { await updates.look() }
+        }
         #if DEBUG
         .onAppear { Trying.start() }
         #endif

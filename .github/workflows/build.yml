@@ -74,6 +74,8 @@ jobs:
           mkdir -p build/with-extra
           cp -R build/sim/Build/Products/Debug-iphonesimulator/RustTube.app build/with-extra/
           build/extra/Scripts/build-for-simulator.sh build/with-extra/RustTube.app/RustTubeExtra.dylib
+          # Calls itself older than what is public, so that the popup for updates can be tried
+          plutil -replace CFBundleShortVersionString -string 0.3.0 build/with-extra/RustTube.app/Info.plist
           tar -czf build/RustTube-with-extra-simulator.tar.gz -C build/with-extra RustTube.app
 
       - uses: actions/upload-artifact@v7
