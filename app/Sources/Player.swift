@@ -71,6 +71,8 @@ final class PlayerModel: NSObject {
     @ObservationIgnored private var startAt = 0.0
     /// While it jumps, the player still tells the old time.
     @ObservationIgnored private var isJumping = false
+    /// The second that was saved last.
+    @ObservationIgnored private var savedAt = 0.0
     @ObservationIgnored private var jumps = 0
     @ObservationIgnored private var opened = Date()
     /// The next video that is already asked for.
@@ -120,7 +122,7 @@ final class PlayerModel: NSObject {
         item = new
         queue.removeAll { $0.id == new.id }
         self.isOpen = isOpen
-        startAt = Places.of(new.id) ?? 0
+        startAt = Places.shared.start(of: new.id) ?? 0
         limit = Watching.shared.usualLimit
         speed = Float(Watching.shared.usualSpeed)
         load(new)
@@ -166,7 +168,7 @@ final class PlayerModel: NSObject {
     /// Finishes with the current video.
     private func leave() {
         report(isLast: true)
-        if let item, length > 0 { Places.keep(item.id, at: hasEnded ? length : seconds, of: length) }
+        keepPlace(isLeaving: true)
         opening?.cancel()
         starting?.cancel()
         (parts, offer, skipped, votes, upNext) = ([], nil, nil, nil, nil)
@@ -284,9 +286,14 @@ final class PlayerModel: NSObject {
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         try? AVAudioSession.sharedInstance().setActive(true)
         isJumping = false
+        if startAt > 0 {
+            // Before it loads anything, so that it doesn't load the start of the video
+            // for nothing. Rather a bit earlier than missing something.
+            let early = CMTime(seconds: 8, preferredTimescale: 600)
+            next.seek(to: CMTime(seconds: startAt, preferredTimescale: 600), toleranceBefore: early, toleranceAfter: .zero, completionHandler: nil)
+        }
         player.replaceCurrentItem(with: next)
         note("opens another way, \(ways.count) left, from \(startAt)")
-        if startAt > 0 { player.seek(to: CMTime(seconds: startAt, preferredTimescale: 600)) }
         player.playImmediately(atRate: speed)
     }
 
@@ -361,17 +368,19 @@ final class PlayerModel: NSObject {
                 hasEnded = false
                 startHistory()
             }
+            if status == .paused { keepPlace(isLeaving: false) }
             updateLockScreen()
         }.store(in: &watching)
 
         player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 4), queue: .main) { [weak self] time in
             MainActor.assumeIsolated {
-                guard let self, self.player.currentItem != nil, time.isNumeric, !self.isJumping else { return }
+                guard let self, self.player.currentItem != nil, time.isNumeric, !self.isJumping, self.startAt == 0 else { return }
                 self.seconds = time.seconds
                 let chapter = self.page?.chapters.last { $0.start <= time.seconds + 0.5 }
                 if chapter != self.chapter { self.chapter = chapter }
                 self.jump()
                 self.prepareNext()
+                if abs(self.seconds - self.savedAt) >= 5 { self.keepPlace(isLeaving: false) }
                 self.report(isLast: false)
             }
         }
@@ -386,7 +395,7 @@ final class PlayerModel: NSObject {
         center.publisher(for: UIApplication.didEnterBackgroundNotification).sink { [weak self] _ in
             guard let self else { return }
             report(isLast: true)
-            if let item, length > 0 { Places.keep(item.id, at: seconds, of: length) }
+            keepPlace(isLeaving: true)
             // iOS stops a video nobody can see. Without a picture it is only
             // sound, and that goes on.
             // Where the small window can open, the picture has to stay: it opens in this
@@ -416,6 +425,12 @@ final class PlayerModel: NSObject {
             case .readyToPlay:
                 let duration = new.duration.seconds
                 if duration.isFinite, duration > 0 { length = duration }
+                if startAt > 0 {
+                    let place = startAt
+                    startAt = 0
+                    note("is ready at \(new.currentTime().seconds), wants \(place)")
+                    if abs(new.currentTime().seconds - place) > 10 { seek(to: place) }
+                }
                 updateLockScreen()
             default: break
             }
@@ -488,6 +503,14 @@ final class PlayerModel: NSObject {
         guard let part = skipped else { return }
         seek(to: part.start)
         withAnimation(Motion.effect) { skipped = nil }
+    }
+
+    /// Saved every few seconds and not only at the end: iOS and people end apps without
+    /// a warning.
+    private func keepPlace(isLeaving: Bool) {
+        guard let item, length > 0, !isLive, startAt == 0 else { return }
+        savedAt = seconds
+        Places.shared.keep(item, at: hasEnded ? length : seconds, of: length, isLeaving: isLeaving)
     }
 
     // MARK: What comes next

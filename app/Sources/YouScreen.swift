@@ -304,7 +304,7 @@ struct PrivacyPage: View {
                 fact("Return YouTube Dislike", "Counts the dislikes. It gets the id of each video you open, but not your name. You can turn it off under Watching.")
             }
             Rows(title: "Good to know") {
-                fact("Where you stopped", "Kept on this iPhone only, for up to 300 videos. You can turn it off under Watching.")
+                fact("Where you stopped", "Kept on this iPhone only, for up to 100 videos. You can turn it off under Watching.")
                 fact("What YouTube still sees", "Your internet address, as every website does, and with an account what you like, subscribe to and watch. SponsorBlock and Return YouTube Dislike see your internet address, too.")
             }
         }

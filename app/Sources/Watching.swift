@@ -47,7 +47,12 @@ final class Watching {
     private(set) var skips: [String: String]
     var showsDislikes: Bool { didSet { save(showsDislikes, "showsDislikes") } }
     var autoplays: Bool { didSet { save(autoplays, "autoplays") } }
-    var goesOn: Bool { didSet { save(goesOn, "goesOn") } }
+    var goesOn: Bool {
+        didSet {
+            save(goesOn, "goesOn")
+            if !goesOn { Places.shared.forget() }
+        }
+    }
     var usualSpeed: Double { didSet { save(usualSpeed, "usualSpeed") } }
     /// The tallest picture on Wi-Fi and on mobile data, 0 for automatic.
     var wifiHeight: Int { didSet { save(wifiHeight, "wifiHeight") } }
@@ -92,23 +97,73 @@ final class Watching {
     }
 }
 
-/// Where a video was left, on this phone only.
-@MainActor
-enum Places {
-    private static let key = "places"
+/// Where each video was left, on this phone only.
+@MainActor @Observable
+final class Places {
+    static let shared = Places()
 
-    static func of(_ video: String) -> Double? {
-        guard Watching.shared.goesOn, let all = UserDefaults.standard.dictionary(forKey: key) as? [String: Double] else { return nil }
-        return all[video]
+    struct Place: Codable {
+        var item: Item
+        var seconds: Double
+        var length: Double
+        var when = Date()
+
+        var share: Double { length > 0 ? min(seconds / length, 1) : 0 }
+        var isDone: Bool { share >= 0.95 }
     }
 
-    static func keep(_ video: String, at seconds: Double, of length: Double) {
-        var all = UserDefaults.standard.dictionary(forKey: key) as? [String: Double] ?? [:]
-        // Hardly begun and nearly finished both mean: next time from the start.
-        let counts = seconds > 15 && length > 60 && seconds < length * 0.95
-        all[video] = counts && Watching.shared.goesOn ? seconds : nil
-        if all.count > 300, let any = all.keys.first(where: { $0 != video }) { all[any] = nil }
-        UserDefaults.standard.set(all, forKey: key)
+    /// What the lists show. It changes when a video is left, not while it plays, so
+    /// that the lists have nothing to do meanwhile.
+    private(set) var all: [String: Place] = [:]
+
+    @ObservationIgnored private let file = URL.applicationSupportDirectory.appending(path: "places.json")
+    /// Only the video that plays: quick to write every few seconds, and still there when
+    /// the app is ended without a warning.
+    @ObservationIgnored private let current = URL.applicationSupportDirectory.appending(path: "place.json")
+
+    private init() {
+        try? FileManager.default.createDirectory(at: URL.applicationSupportDirectory, withIntermediateDirectories: true)
+        let reader = JSONDecoder()
+        if let data = try? Data(contentsOf: file) { all = (try? reader.decode([String: Place].self, from: data)) ?? [:] }
+        if let data = try? Data(contentsOf: current), let place = try? reader.decode(Place.self, from: data) {
+            all[place.item.id] = place
+            write()
+        }
+    }
+
+    /// Where to go on, or nothing when it was finished.
+    func start(of video: String) -> Double? {
+        guard Watching.shared.goesOn, let place = all[video], !place.isDone else { return nil }
+        return place.seconds
+    }
+
+    /// Not finished yet, the last one first.
+    var unfinished: [Item] {
+        all.values.filter { !$0.isDone }.sorted { $0.when > $1.when }.prefix(12).map(\.item)
+    }
+
+    /// The first seconds never count. Opening a video for a moment must not throw away
+    /// the place it was left at.
+    func keep(_ item: Item, at seconds: Double, of length: Double, isLeaving: Bool) {
+        guard Watching.shared.goesOn, length > 60, seconds > 15 else { return }
+        let place = Place(item: item, seconds: seconds, length: length)
+        guard isLeaving else {
+            try? JSONEncoder().encode(place).write(to: current, options: .atomic)
+            return
+        }
+        all[item.id] = place
+        if all.count > 100, let oldest = all.min(by: { $0.value.when < $1.value.when }) { all[oldest.key] = nil }
+        write()
+    }
+
+    func forget() {
+        all = [:]
+        write()
+    }
+
+    private func write() {
+        try? JSONEncoder().encode(all).write(to: file, options: .atomic)
+        try? FileManager.default.removeItem(at: current)
     }
 }
 
@@ -140,7 +195,7 @@ struct WatchingPage: View {
             }
             Rows(title: "Playing") {
                 toggle("Autoplay", "The next video starts by itself.", $watching.autoplays)
-                toggle("Go on where you stopped", "Remembered on this iPhone.", $watching.goesOn)
+                toggle("Go on where you stopped", "Remembered on this iPhone. Turning it off forgets all places.", $watching.goesOn)
                 toggle("Dislikes", "From Return YouTube Dislike, which gets to know the video.", $watching.showsDislikes)
             }
             Rows(title: "Usual quality and speed") {

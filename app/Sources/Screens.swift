@@ -156,6 +156,7 @@ struct HomeScreen: View {
                 bar
                 chips
                 if !account.isSignedIn { SignInCard().padding(.horizontal, 16) }
+                Unfinished()
             }
         }
         .refreshable {

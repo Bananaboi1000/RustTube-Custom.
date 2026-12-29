@@ -48,6 +48,7 @@ struct LargeCard: View {
                 Picture(address: item.thumbnail, width: width)
                     .aspectRatio(16 / 9, contentMode: .fit)
                     .overlay(alignment: .bottomTrailing) { Length(item: item) }
+                    .overlay(alignment: .bottom) { Progress(video: item.id) }
                     .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
                 HStack(alignment: .top, spacing: 12) {
                     Avatar(channel: item.channel)
@@ -84,6 +85,7 @@ struct SmallCard: View {
                     Picture(address: item.thumbnail, width: 156)
                         .frame(width: 156, height: 88)
                         .overlay(alignment: .bottomTrailing) { Length(item: item) }
+                        .overlay(alignment: .bottom) { Progress(video: item.id) }
                         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
                 VStack(alignment: .leading, spacing: 3) {
@@ -132,6 +134,54 @@ private struct ShortCard: View {
         .buttonStyle(Soft(touched: { prepare(item) }))
         .modifier(ToQueue(item: item))
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// How far a video was watched.
+private struct Progress: View {
+    var video: String
+    @State private var places = Places.shared
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        if let place = places.all[video] {
+            GeometryReader { area in
+                Rectangle().fill(.black.opacity(0.45))
+                    .overlay(alignment: .leading) {
+                        Rectangle().fill(palette[.primary]).frame(width: area.size.width * (place.isDone ? 1 : place.share))
+                    }
+            }
+            .frame(height: 5)
+            .accessibilityElement()
+            .accessibilityLabel(place.isDone ? "Watched" : "\(Int(place.share * 100)) percent watched")
+        }
+    }
+}
+
+/// Videos to go on with.
+struct Unfinished: View {
+    @State private var places = Places.shared
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        let items = places.unfinished
+        if !items.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Continue watching")
+                    .font(.title1)
+                    .foregroundStyle(palette[.onSurface])
+                    .padding(.horizontal, 20)
+                    .accessibilityAddTraits(.isHeader)
+                ScrollView(.horizontal) {
+                    LazyHStack(spacing: 10) {
+                        ForEach(items) { item in SmallCard(item: item).frame(width: 320) }
+                    }
+                    .padding(.horizontal, 16)
+                }
+                .scrollIndicators(.hidden)
+                .frame(height: 88)
+            }
+        }
     }
 }
 
