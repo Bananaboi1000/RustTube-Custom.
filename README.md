@@ -25,8 +25,21 @@ There are no comments, downloads or notifications yet.
 
 Needs iOS 18 or newer. Apple does not allow apps like this in the App Store, so it has to be sideloaded:
 
-- **Feather, AltStore or SideStore:** add this source, and new versions show up by themselves:
-  `https://raw.githubusercontent.com/TrapNewz/RustTube-Extra/main/feather.json`
+### Feather
+
+1. In Feather, open **Sources** and add this repo:
+
+   ```
+   https://raw.githubusercontent.com/TrapNewz/RustTube-Extra/main/feather.json
+   ```
+
+2. Get RustTube from it, sign and install. New versions show up there by themselves.
+
+Want a small window over other apps and skipped sponsors? Add the tweak [RustTube Extra](https://github.com/TrapNewz/RustTube-Extra) under **Tweaks** while you sign.
+
+### Other tools
+
+- **AltStore or SideStore:** add the same address as a source.
 - **Anything else:** download `RustTube.ipa` from the [releases](https://github.com/TrapNewz/RustTube-iOS/releases). It is not signed, your tool does that.
 
 ## Build it yourself
