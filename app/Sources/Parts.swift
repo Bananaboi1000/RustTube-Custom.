@@ -119,6 +119,8 @@ struct Chip: View {
         Button(action: action) {
             Text(words)
                 .font(.label)
+                .lineLimit(1)
+                .fixedSize()
                 .foregroundStyle(isOn ? palette[.onPrimary] : palette[.onSurface])
                 .padding(.horizontal, isOn ? 18 : 14)
                 .frame(height: 36)

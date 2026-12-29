@@ -96,6 +96,8 @@ final class PlayerModel: NSObject {
     @ObservationIgnored private var asking: Task<HistoryAddresses?, Never>?
     /// Where the video should be once it is there, or nothing.
     @ObservationIgnored private var startAt: Double?
+    /// To the second, because someone was watching right there. Otherwise a bit earlier is nice.
+    @ObservationIgnored private var isExact = false
     /// Someone paused it, so it must not start by itself after loading again.
     @ObservationIgnored private var staysPaused = false
     /// "Where was I?", kept here because the page is made anew when the phone turns.
@@ -174,7 +176,7 @@ final class PlayerModel: NSObject {
         self.isOpen = isOpen
         startAt = Places.shared.start(of: new)
         resumed = startAt.flatMap { $0 > 120 ? $0 : nil }
-        (staysPaused, loops) = (false, false)
+        (staysPaused, loops, isExact) = (false, false, false)
         askAccount(new.id)
         limit = Watching.shared.usualLimit
         speed = Float(Features.shared.habit(for: new.channel)?.speed ?? Watching.shared.usualSpeed)
@@ -207,6 +209,7 @@ final class PlayerModel: NSObject {
 
     func close() {
         Smooth.shared.keep()
+        PiP.shared.close()
         leave()
         item = nil
         isOpen = false
@@ -484,7 +487,7 @@ final class PlayerModel: NSObject {
         // Still loading: it goes there as soon as it can.
         guard player.currentItem?.status == .readyToPlay else {
             let time = length > 0 ? min(max(time, 0), max(length - 0.2, 0)) : max(time, 0)
-            (startAt, seconds, hasEnded) = (time, time, false)
+            (startAt, seconds, hasEnded, isExact) = (time, time, false, true)
             jumps += 1
             return
         }
@@ -529,7 +532,7 @@ final class PlayerModel: NSObject {
 
     /// The same video comes again, from here on, and paused if it was.
     private func reload() {
-        if seconds > 0 { startAt = seconds }
+        if seconds > 0 { (startAt, isExact) = (seconds, true) }
         if player.currentItem?.status == .readyToPlay { staysPaused = player.timeControlStatus == .paused }
     }
 
@@ -598,8 +601,14 @@ final class PlayerModel: NSObject {
             report(isLast: true)
             keepPlace(isLeaving: true)
             // iOS stops a video nobody can see. Without a picture it is only
-            // sound, and that goes on. PiP of a tweak still shows it.
-            if Door.shared.keepsPicture?() != true { surface.playerLayer.player = nil }
+            // sound, and that goes on. PiP still shows it.
+            guard PiP.shared.keepsPicture || Door.shared.keepsPicture?() == true else { return surface.playerLayer.player = nil }
+            // It doesn't always open, for example when the phone is locked.
+            Task {
+                try? await Task.sleep(for: .seconds(1.5))
+                guard UIApplication.shared.applicationState == .background, !PiP.shared.isActive, Door.shared.keepsPicture?() != true else { return }
+                self.surface.playerLayer.player = nil
+            }
         }.store(in: &watching)
         center.publisher(for: UIApplication.willEnterForegroundNotification).sink { [weak self] _ in
             guard let self else { return }
@@ -625,7 +634,8 @@ final class PlayerModel: NSObject {
                 if let place = startAt {
                     startAt = nil
                     note("is ready at \(new.currentTime().seconds), wants \(place)")
-                    if abs(new.currentTime().seconds - place) > 10 { seek(to: place) }
+                    if abs(new.currentTime().seconds - place) > (isExact ? 0.7 : 10) { seek(to: place) }
+                    isExact = false
                 }
                 updateLockScreen()
             default: break
@@ -854,7 +864,16 @@ final class PlayerModel: NSObject {
     }
 
     /// The captions that fit best to what is spoken.
-    private var spoken: Caption? { caption ?? voice.flatMap { track(in: $0.language) } ?? captions.first { $0.automatic } ?? captions.first }
+    private var spoken: Caption? { caption ?? track(in: language) ?? captions.first }
+
+    /// What is spoken. The captions a computer wrote know it best.
+    private var language: String { captions.first { $0.automatic }?.language ?? voice?.language ?? "" }
+
+    /// The own languages and the spoken one first: some videos have fifty.
+    var captionChoices: [Caption] {
+        let near = Set((Locale.preferredLanguages + [language, Features.shared.second]).map(main).filter { !$0.isEmpty })
+        return captions.filter { near.contains(main($0.language)) } + captions.filter { !near.contains(main($0.language)) }
+    }
 
     /// Everything that is said, for searching and the recap.
     func talk() async -> [Line] {
@@ -900,9 +919,10 @@ final class PlayerModel: NSObject {
 
     func findPauses() {
         pauses = []
-        guard Features.shared.skipsSilence, !isLive, let id = item?.id, let spoken else { return }
+        // Those a computer wrote say when every word ends.
+        guard Features.shared.skipsSilence, !isLive, let id = item?.id, let track = captions.first(where: \.automatic) ?? spoken else { return }
         Task {
-            let lines = await YouTube.shared.lines(spoken)
+            let lines = await YouTube.shared.lines(track)
             guard item?.id == id, Features.shared.skipsSilence, let input = try? JSONEncoder().encode(lines) else { return }
             pauses = Core.value(rt_pauses, input) ?? []
             note("found \(pauses.count) pauses")

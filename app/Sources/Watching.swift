@@ -220,6 +220,7 @@ enum Sleep: Hashable {
 
 struct WatchingPage: View {
     @State private var watching = Watching.shared
+    @State private var pip = PiP.shared
     @State private var features = Features.shared
     @Environment(\.palette) private var palette
 
@@ -230,6 +231,12 @@ struct WatchingPage: View {
                 toggle("Go on where you stopped", "Also after watching in YouTube's own app, with your account. Turning it off forgets all places on this iPhone.", $watching.goesOn)
                 toggle("Full screen when you turn the phone", "Also with the iPhone's rotation lock on.", $watching.turnsAlong)
                 toggle("Skip silence", "Plays faster while nobody talks. Works with videos that have captions.", $features.skipsSilence)
+            }
+            if PiP.isSupported {
+                Rows(title: "PiP") {
+                    toggle("PiP button", "A button over the video. The video then plays above your other apps.", $pip.hasButton)
+                    toggle("Open PiP by itself", "When you leave the app while a video plays.", $pip.opensItself)
+                }
             }
             Rows(title: "Speed and quality") {
                 choice("Speed", $watching.usualSpeed, [0.75, 1, 1.25, 1.5, 1.75, 2]) { $0 == 1 ? "Normal" : "\($0.formatted())×" }

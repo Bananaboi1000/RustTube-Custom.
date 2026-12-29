@@ -20,6 +20,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         if let extra = Bundle.main.path(forResource: "RustTubeExtra", ofType: "dylib") { Trying.load(extra) }
         #endif
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+        PiP.shared.prepare()
         // Shakes hands with YouTube now, so the first video does not wait for it.
         Task { _ = await YouTube.shared.visitorCode() }
         Places.shared.askYouTube()

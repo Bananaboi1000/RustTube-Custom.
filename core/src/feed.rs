@@ -308,15 +308,22 @@ fn lockup(v: &Json) -> Option<Item> {
     };
     let about = v.at("metadata/lockupMetadataViewModel")?;
     let image = v.get("contentImage");
-    let mut rows = about
-        .list_at("metadata/contentMetadataViewModel/metadataRows")
-        .iter()
-        .map(|row| row.list_at("metadataParts"));
-    let owner = rows.next().and_then(<[Json]>::first);
+    let rows = about.list_at("metadata/contentMetadataViewModel/metadataRows");
+    // On a channel's own page nobody says whose video it is, and the first line is about
+    // the views already.
+    let is_own = kind == Kind::Video
+        && rows.first().is_some_and(|row| {
+            row.list_at("metadataParts")
+                .iter()
+                .any(|part| part.words_at("text").is_some_and(|w| is_age(part, &w)))
+        });
+    let mut rows = rows.iter();
+    let owner = if is_own { None } else { rows.next() };
+    let owner = owner.and_then(|row| row.list_at("metadataParts").first());
     let mut views = None;
     let mut age = None;
     if kind == Kind::Video {
-        for part in rows.flatten() {
+        for part in rows.flat_map(|row| row.list_at("metadataParts")) {
             let Some(words) = part.words_at("text") else {
                 continue;
             };
@@ -666,4 +673,26 @@ pub fn mix(feeds: &[Feed], watched: &[String]) -> Feed {
         }]
     };
     Feed { blocks, more: None }
+
+    #[test]
+    fn a_channels_own_page_has_no_line_with_its_name() {
+        let page = |rows: &str| {
+            format!(
+                r#"{{"contents":[{{"lockupViewModel":{{"contentId":"jNQXAC9IVRw","contentType":"LOCKUP_CONTENT_TYPE_VIDEO",
+                "metadata":{{"lockupMetadataViewModel":{{"title":{{"content":"A video"}},"metadata":{{"contentMetadataViewModel":{{"metadataRows":[{rows}]}}}}}}}}}}}}]}}"#
+            )
+        };
+        let views = r#"{"metadataParts":[{"text":{"content":"46K views"}},{"text":{"content":"19 hours ago"}}]}"#;
+        let name = r#"{"metadataParts":[{"text":{"content":"Someone"}}]}"#;
+        for (rows, channel) in [
+            (views.to_owned(), None),
+            (format!("{name},{views}"), Some("Someone")),
+        ] {
+            let feed = feed(&crate::json::read(page(&rows).as_bytes()).unwrap());
+            let item = &feed.blocks[0].items[0];
+            assert_eq!(item.channel.as_ref().map(|c| c.name.as_str()), channel);
+            assert_eq!(item.views.as_deref(), Some("46K views"));
+            assert_eq!(item.age.as_deref(), Some("19 hours ago"));
+        }
+    }
 }

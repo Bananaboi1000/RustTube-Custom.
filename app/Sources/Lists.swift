@@ -54,7 +54,7 @@ struct LargeCard: View {
                     .aspectRatio(16 / 9, contentMode: .fit)
                     .hidden(from: item)
                     .overlay(alignment: .bottomTrailing) { Length(item: item) }
-                    .overlay(alignment: .bottom) { Progress(video: item.id) }
+                    .overlay(alignment: .bottom) { if !Features.shared.isSecret(item) { Progress(video: item.id) } }
                     .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
                 HStack(alignment: .top, spacing: 12) {
                     Avatar(channel: item.channel)
@@ -92,7 +92,7 @@ struct SmallCard: View {
                         .frame(width: 156, height: 88)
                         .hidden(from: item)
                         .overlay(alignment: .bottomTrailing) { Length(item: item) }
-                        .overlay(alignment: .bottom) { Progress(video: item.id) }
+                        .overlay(alignment: .bottom) { if !Features.shared.isSecret(item) { Progress(video: item.id) } }
                         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
                 VStack(alignment: .leading, spacing: 3) {

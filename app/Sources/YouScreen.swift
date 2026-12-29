@@ -22,9 +22,9 @@ struct YouScreen: View {
                     SignInCard()
                 }
                 Rows(title: "Videos") {
-                    row("Watching", "play.rectangle", .watching, "Playing, captions, language, quality")
+                    row("Watching", "play.rectangle", .watching, "PiP, captions, language, quality")
                     row("Lists and Shorts", "rectangle.stack", .lists, "Time mix, folders, hidden words, no spoilers")
-                    if let name = door.name { row(name, "puzzlepiece.extension", .extra, "PiP, SponsorBlock") }
+                    if let name = door.name { row(name, "puzzlepiece.extension", .extra, "SponsorBlock") }
                 }
                 Rows(title: "App") {
                     row("Look", "paintpalette", .look, "Theme, color, animation")
@@ -360,7 +360,7 @@ struct AboutPage: View {
             }
             Rows(title: "On GitHub") {
                 link("RustTube", "This app. Open source, GPL-3.0", "https://github.com/TrapNewz/RustTube-iOS")
-                link("RustTube Extra", "The tweak for RustTube and YouTube's own app: SponsorBlock, PiP and more", "https://github.com/TrapNewz/RustTube-Extra")
+                link("RustTube Extra", "The tweak for RustTube and YouTube's own app: SponsorBlock and more", "https://github.com/TrapNewz/RustTube-Extra")
             }
             Rows(title: "Add the tweak to RustTube or YouTube") {
                 link("1. Get the tweak", "Download RustTubeExtra.deb from GitHub.", "https://github.com/TrapNewz/RustTube-Extra/releases")

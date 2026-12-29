@@ -67,7 +67,9 @@ final class Door: NSObject {
     // MARK: What the tweak can see
 
     @objc var player: AVPlayer { PlayerModel.shared.player }
-    @objc var layer: AVPlayerLayer { PlayerModel.shared.surface.playerLayer }
+    /// An empty one: older tweaks opened PiP with it, and the app does that itself now. Two of
+    /// them for one video would get in each other's way.
+    @objc let layer = AVPlayerLayer()
     @objc var video: String? { PlayerModel.shared.item?.id }
     /// Where the video is, or -1 while it is still being opened.
     @objc var seconds: Double { PlayerModel.shared.isSettled ? PlayerModel.shared.seconds : -1 }
@@ -89,6 +91,8 @@ final class Door: NSObject {
     @objc(setButton:icon:name:action:)
     func setButton(_ id: String, icon: String, name: String, action: (() -> Void)?) {
         buttons.removeAll { $0.id == id }
+        // The tweak's own PiP
+        guard id != "window" else { return }
         if let action { buttons.append(Extra(id: id, icon: icon, name: name, action: action)) }
     }
 
@@ -123,11 +127,12 @@ final class Door: NSObject {
     }
 
     private func read() {
+        let ofPiP: Set = ["YTKACE.Preference.Player.PiP", "RTX.RustTube.WindowOnLeave"]
         topics = settings().map { topic in
             Topic(
                 id: topic["title"] as? String ?? "", words: topic["words"] as? String,
                 rows: (topic["rows"] as? [[String: Any]] ?? []).compactMap { row in
-                    guard let key = row["key"] as? String, let name = row["name"] as? String else { return nil }
+                    guard let key = row["key"] as? String, !ofPiP.contains(key), let name = row["name"] as? String else { return nil }
                     let choices = (row["choices"] as? [[String: Any]] ?? []).compactMap { choice -> Setting.Choice? in
                         guard let name = choice["name"] as? String, let value = choice["value"] as? Int else { return nil }
                         return Setting.Choice(name: name, value: value)
@@ -139,7 +144,7 @@ final class Door: NSObject {
                     )
                 }
             )
-        }
+        }.filter { !$0.rows.isEmpty }
     }
 }
 

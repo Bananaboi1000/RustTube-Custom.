@@ -257,35 +257,13 @@ struct ShortsScreen: View {
                 if model.items.isEmpty {
                     Waiting(problem: model.problem) { model.more() }.frame(width: area.size.width, height: area.size.height)
                 } else {
-                    ScrollViewReader { pages in
-                        ScrollView {
-                            LazyVStack(spacing: 0) {
-                                ForEach(model.items) { item in
-                                    ShortPage(item: item, isShown: isShown, width: area.size.width, room: room)
-                                        .frame(width: area.size.width, height: area.size.height)
-                                        .clipped()
-                                }
-                            }
-                            .scrollTargetLayout()
-                        }
-                        .scrollTargetBehavior(.paging)
-                        .scrollPosition(id: $current)
-                        .scrollIndicators(.hidden)
-                        // iOS can take a finger away in the middle, and then the glide just ends.
-                        // Nothing may ever rest between two pages.
-                        .onScrollPhaseChange { before, phase, scroll in
-                            // Once is enough: its own slide ends here, too.
-                            guard phase == .idle, before != .animating, area.size.height > 0 else { return }
-                            let place = (scroll.geometry.contentOffset.y + scroll.geometry.contentInsets.top) / area.size.height
-                            let nearest = Int(place.rounded())
-                            guard abs(place - place.rounded()) * area.size.height > 1, model.items.indices.contains(nearest) else { return }
-                            withAnimation(Motion.spatial) { pages.scrollTo(model.items[nearest].id, anchor: .top) }
-                        }
-                        .onChange(of: isActive) {
-                            if isActive, let id = model.item?.id ?? current { pages.scrollTo(id, anchor: .top) }
-                        }
-                        .onChange(of: area.size) { if let current { pages.scrollTo(current, anchor: .top) } }
+                    Pager(items: model.items, current: $current, height: area.size.height) { item in
+                        ShortPage(item: item, isShown: isShown, width: area.size.width, room: room)
+                            .frame(width: area.size.width, height: area.size.height)
+                            .clipped()
                     }
+                    .frame(width: area.size.width, height: area.size.height)
+                    .clipped()
                 }
             }
             .ignoresSafeArea()
@@ -308,11 +286,78 @@ struct ShortsScreen: View {
         }
         .onChange(of: current, initial: true) {
             Smooth.shared.keep()
-            if isShown { model.open(current) }
+            guard isShown else { return }
+            // The old one plays on while it slides away, instead of turning into a still picture.
+            let wanted = current
+            guard model.item != nil else { return model.open(wanted) }
+            Task {
+                try? await Task.sleep(for: .milliseconds(140))
+                if wanted == current, isShown { model.open(wanted) }
+            }
         }
         .onChange(of: account.isSignedIn) { model.startAnew() }
         // Whoever starts a video in the small player wants to hear that one.
         .onChange(of: main.isPlaying) { if main.isPlaying, isActive, !model.isPaused { model.toggle() } }
+    }
+}
+
+/// One page after the other. Where a page is comes from its number and the finger alone, so
+/// it can never rest between two, as iOS's own scrolling sometimes did.
+private struct Pager<Page: View>: View {
+    var items: [Item]
+    @Binding var current: String?
+    var height: CGFloat
+    @ViewBuilder var page: (Item) -> Page
+    @State private var drag: CGFloat = 0
+    /// Goes back by itself, also when iOS takes the finger away.
+    @GestureState private var isDragging = false
+
+    private var place: Int { items.firstIndex { $0.id == current } ?? 0 }
+
+    var body: some View {
+        let place = place
+        ZStack {
+            // The neighbours are there already, everything else would only cost memory.
+            ForEach(Array(items.enumerated().dropFirst(max(place - 1, 0)).prefix(place == 0 ? 2 : 3)), id: \.element.id) { number, item in
+                page(item)
+                    .offset(y: CGFloat(number - place) * height + drag)
+                    .transition(.identity)
+                    .accessibilityHidden(number != place)
+            }
+        }
+        .contentShape(Rectangle())
+        .highPriorityGesture(pull)
+        .onChange(of: isDragging) { if !isDragging, drag != 0 { go(0) } }
+        .accessibilityScrollAction { edge in go(edge == .top ? -1 : 1) }
+    }
+
+    private var pull: some Gesture {
+        DragGesture(minimumDistance: 10, coordinateSpace: .global)
+            .updating($isDragging) { _, isDragging, _ in isDragging = true }
+            .onChanged { touch in
+                guard abs(touch.translation.height) > abs(touch.translation.width) || drag != 0 else { return }
+                Smooth.shared.keep()
+                let isEdge = touch.translation.height > 0 ? place == 0 : place >= items.count - 1
+                // The animation goes on with the speed of the finger.
+                var move = Transaction()
+                move.tracksVelocity = true
+                withTransaction(move) { drag = touch.translation.height * (isEdge ? 0.3 : 1) }
+            }
+            .onEnded { touch in
+                guard drag != 0 else { return }
+                // Where the finger was going counts more than where it stopped.
+                let end = touch.predictedEndTranslation.height
+                go(end < -height * 0.3 ? 1 : end > height * 0.3 ? -1 : 0)
+            }
+    }
+
+    private func go(_ by: Int) {
+        Smooth.shared.keep()
+        let next = min(max(place + by, 0), max(items.count - 1, 0))
+        withAnimation(Motion.isOff ? .linear(duration: 0) : .spring(Spring(mass: 1, stiffness: 300, damping: 34))) {
+            drag = 0
+            if items.indices.contains(next) { current = items[next].id }
+        }
     }
 }
 

@@ -356,6 +356,7 @@ private struct Controls: View {
     @State private var model = PlayerModel.shared
     @State private var door = Door.shared
     @State private var features = Features.shared
+    @State private var pip = PiP.shared
     @State private var isShown = true
     @State private var hiding: Task<Void, Never>?
     @State private var dragged: Double?
@@ -559,6 +560,7 @@ private struct Controls: View {
             round("chevron.down", "Make small", action: minimize)
             if isWide { Text(model.item.map(features.title) ?? "").font(.title2).lineLimit(1) }
             Spacer()
+            if PiP.isSupported, pip.hasButton { round("pip.enter", "PiP") { pip.open() } }
             ForEach(door.buttons) { extra in round(extra.icon, extra.name, action: extra.action) }
             Menu {
                 Picker("Quality", selection: Binding(get: { model.limit }, set: { model.choose($0) })) {
@@ -583,7 +585,7 @@ private struct Controls: View {
                 if !model.captions.isEmpty {
                     Picker("Captions", selection: Binding(get: { model.caption }, set: { model.choose($0) })) {
                         Text("Off").tag(Caption?.none)
-                        ForEach(model.captions, id: \.self) { Text($0.name).tag(Caption?.some($0)) }
+                        ForEach(model.captionChoices, id: \.self) { Text($0.name).tag(Caption?.some($0)) }
                     }
                     .pickerStyle(.menu)
                     if model.caption != nil {
