@@ -305,6 +305,7 @@ private struct ShortPage: View {
     var room: CGFloat
     @State private var model = ShortsModel.shared
     @State private var account = Account.shared
+    @State private var showsComments = false
     @Environment(\.palette) private var palette
 
     private var isCurrent: Bool { isShown && model.item?.id == item.id }
@@ -398,6 +399,10 @@ private struct ShortPage: View {
                 button(opinion == "dislike" ? "hand.thumbsdown.fill" : "hand.thumbsdown", "Dislike", "Dislike") {
                     model.think(opinion == "dislike" ? "none" : "dislike")
                 }
+            }
+            if page?.comments != nil {
+                button("text.bubble", "Comments", "Comments") { showsComments = true }
+                    .commentsSheet($showsComments, video: item.id, token: page?.comments)
             }
             if let url = URL(string: "https://youtube.com/shorts/\(item.id)") {
                 ShareLink(item: url) { label("square.and.arrow.up", "Share") }.buttonStyle(Soft(scale: 0.85))

@@ -188,7 +188,7 @@ private struct SmallControls: View {
     @Environment(\.palette) private var palette
 
     var body: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(model.item?.title ?? "").font(.label).foregroundStyle(palette[.onSurface])
                 Text(model.item?.channel?.name ?? "").font(.small).foregroundStyle(palette[.onSurfaceVariant])
@@ -199,17 +199,26 @@ private struct SmallControls: View {
             .onTapGesture { model.isOpen = true }
             .accessibilityAddTraits(.isButton)
             Button { model.toggle() } label: {
-                Image(systemName: model.isPlaying ? "pause.fill" : "play.fill").contentTransition(.symbolEffect(.replace))
+                icon(model.isPlaying ? "pause.fill" : "play.fill").contentTransition(.symbolEffect(.replace))
             }
-            .buttonStyle(MaterialButton(look: .plain, icon: true))
+            .buttonStyle(Soft(scale: 0.8))
             .accessibilityLabel(model.isPlaying ? "Pause" : "Play")
-            Button { withAnimation(Motion.spatial) { model.close() } } label: { Image(systemName: "xmark") }
-                .buttonStyle(MaterialButton(look: .plain, icon: true))
+            Button { withAnimation(Motion.spatial) { model.close() } } label: { icon("xmark") }
+                .buttonStyle(Soft(scale: 0.8))
                 .accessibilityLabel("Close")
         }
         .padding(.leading, 12)
-        .padding(.trailing, 6)
-        .overlay(alignment: .bottomLeading) { SmallProgress() }
+        .padding(.trailing, 2)
+        .overlay(alignment: .bottomLeading) { SmallProgress().allowsHitTesting(false) }
+    }
+
+    /// The whole height of the small player can be pressed.
+    private func icon(_ name: String) -> some View {
+        Image(systemName: name)
+            .font(.system(size: 18, weight: .semibold))
+            .foregroundStyle(palette[.onSurface])
+            .frame(width: 52, height: 64)
+            .contentShape(Rectangle())
     }
 }
 
@@ -676,6 +685,7 @@ private struct WatchPage: View {
                 if let channel = model.item?.channel { ChannelLine(channel: channel, subscribers: model.page?.subscribers) }
                 Actions()
                 about
+                if let video = model.item?.id, let token = model.page?.comments { CommentsCard(video: video, token: token) }
                 Coming()
                 if let page = model.page {
                     ForEach(page.next.blocks.flatMap(\.items)) { item in SmallCard(item: item) }

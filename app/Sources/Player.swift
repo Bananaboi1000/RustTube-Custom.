@@ -175,7 +175,13 @@ final class PlayerModel: NSObject {
         NotificationCenter.default.post(name: Door.videoChanged, object: nil)
         set(.never)
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        // Other apps may play again. iOS can take half a second for this, so nobody waits
+        // for it, and a video that was opened meanwhile keeps its sound.
+        Task {
+            try? await Task.sleep(for: .milliseconds(600))
+            guard item == nil else { return }
+            Task.detached(priority: .utility) { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
+        }
     }
 
     /// Finishes with the current video.
@@ -292,6 +298,11 @@ final class PlayerModel: NSObject {
                 if item?.channel?.id == channel { standing = before }
             }
         }
+    }
+
+    /// The channel page changed it.
+    func heard(_ channel: String, isSubscribed: Bool) {
+        if item?.channel?.id == channel, standing != nil { standing?.subscribed = isSubscribed }
     }
 
     func think(_ opinion: String) {

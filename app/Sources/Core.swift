@@ -117,6 +117,35 @@ struct Watch: Codable, Sendable {
     var chapters: [Chapter] = []
 }
 
+struct Comment: Codable, Identifiable, Sendable {
+    var id: String
+    var author: String
+    var channel: String?
+    var avatar: String?
+    var text: String
+    var age: String?
+    var likes: String?
+    /// How many there are, and what to ask with for them.
+    var replies: String?
+    var more: String?
+    var pinned: Bool
+    var creator: Bool
+    var verified: Bool
+}
+
+struct CommentSort: Codable, Sendable {
+    var name: String
+    var token: String
+    var chosen: Bool
+}
+
+struct Comments: Codable, Sendable {
+    var count: String?
+    var sorts: [CommentSort] = []
+    var items: [Comment] = []
+    var more: String?
+}
+
 struct Chapter: Codable, Hashable, Sendable {
     var start: Double
     var title: String

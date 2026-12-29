@@ -17,9 +17,10 @@ Unofficial. Not connected to YouTube or Google.
 - **Less tracking:** no usage reports, no ad tracking, no cookies. [What YouTube still sees](docs/DESIGN.md#privacy)
 - Up to 4K where the phone can decode it, quality and speed, double tap to jump, Hide Shorts
 
+- Comments: read, sort and write them
 - Shows dislikes, plays a queue, stops by itself at night. [What else is planned](docs/FEATURES.md)
 
-There are no comments, downloads or notifications yet.
+There are no downloads or notifications yet.
 
 ## Install
 

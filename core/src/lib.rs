@@ -7,6 +7,7 @@
 //! did not work out.
 
 pub mod account;
+pub mod comments;
 pub mod feed;
 pub mod hls;
 pub mod json;
@@ -169,6 +170,13 @@ functions! {
     /// A video's or channel's page asked for with the account in,
     /// [`standing::Standing`] out.
     rt_standing(input) { to(&standing::standing(input)?) }
+
+    /// The reply to [`request::Ask::WatchMore`] with a token for comments in,
+    /// [`comments::Comments`] out.
+    rt_comments(input) { to(&comments::comments(input)?) }
+
+    /// The reply to [`request::Ask::Comment`] in, `true` out if YouTube took it.
+    rt_written(input) { to(&comments::was_written(input)) }
 
     /// The reply about a video's page in, [`watch::Watch`] out.
     rt_watch(input) { to(&watch::watch(&json::read(input)?)) }
