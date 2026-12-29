@@ -16,7 +16,7 @@ The button "Publish" on GitHub shows the part of the current version.
 - A slider for how clear the glass is
 - The dock hides while you scroll down (You > Look > Dock)
 - Sorted settings
-- Shorts can't get stuck between two videos anymore
+- Shorts can't get stuck between two videos anymore, and the keyboard of Search stays in Search
 - Views and dates on channel pages
 - About 50 bugs fixed: lists that stopped loading, lost places after changing the quality, videos that started by themselves, the wrong time on the lock screen, and many more
 

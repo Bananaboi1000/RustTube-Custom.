@@ -239,6 +239,8 @@ struct ShortsScreen: View {
     @State private var main = PlayerModel.shared
     @State private var account = Account.shared
     @State private var current: String?
+    /// Swiped to and not opened yet.
+    @State private var next: String?
     @State private var id = UUID()
     @Environment(\.scenePhase) private var phase
     @Environment(\.bottomRoom) private var bottomRoom
@@ -268,13 +270,15 @@ struct ShortsScreen: View {
             }
             .ignoresSafeArea()
         }
+        // A keyboard that is still going away would squeeze the video.
+        .ignoresSafeArea(.keyboard)
         .background(Color.black.ignoresSafeArea())
         // A video is dark in light mode, too.
         .environment(\.palette, ThemeStore.shared.dark)
         .environment(\.colorScheme, .dark)
         .onChange(of: isActive, initial: true) {
             // The other screen may have gone on.
-            if isActive, let playing = model.item?.id { current = playing }
+            if isActive, next == nil, let playing = model.item?.id { current = playing }
             model.set(active: isActive, by: id)
             // The list may have come while another tab was open.
             if isActive { model.open(current) }
@@ -290,9 +294,11 @@ struct ShortsScreen: View {
             // The old one plays on while it slides away, instead of turning into a still picture.
             let wanted = current
             guard model.item != nil else { return model.open(wanted) }
+            next = wanted
             Task {
                 try? await Task.sleep(for: .milliseconds(140))
                 // Also when another tab came in between, or coming back would show the one before.
+                if next == wanted { next = nil }
                 if wanted == current { model.open(wanted) }
             }
         }

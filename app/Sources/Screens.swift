@@ -289,6 +289,7 @@ struct SearchScreen: View {
     @State private var suggestions: [String] = []
     @AppStorage("searches") private var saved = ""
     @FocusState private var isTyping: Bool
+    @State private var router = Router.shared
     @Environment(\.palette) private var palette
     @Environment(\.bottomRoom) private var bottomRoom
 
@@ -301,7 +302,10 @@ struct SearchScreen: View {
             if isTyping || asked.isEmpty { proposals } else { results }
         }
         .background { Ground().ignoresSafeArea() }
-        .onAppear { if asked.isEmpty { isTyping = true } }
+        .onAppear { if asked.isEmpty, router.tab == .search { isTyping = true } }
+        // The keyboard comes a moment after the tab. Whoever is on another one by then must not get it there.
+        .onChange(of: router.tab) { if router.tab != .search { isTyping = false } }
+        .onChange(of: isTyping) { if isTyping, router.tab != .search { isTyping = false } }
         .task(id: "\(isTyping) \(words)") {
             guard isTyping, !words.isEmpty else {
                 suggestions = []
@@ -322,6 +326,7 @@ struct SearchScreen: View {
                 .font(.words)
                 .foregroundStyle(palette[.onSurface])
                 .focused($isTyping)
+                .disabled(router.tab != .search)
                 .submitLabel(.search)
                 .autocorrectionDisabled()
                 .onSubmit { search(words) }
