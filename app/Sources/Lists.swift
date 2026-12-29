@@ -234,6 +234,20 @@ struct FeedList<Top: View>: View {
     @Environment(\.bottomRoom) private var bottomRoom
     @AppStorage("hidesShorts") private var hidesShorts = false
 
+    /// With more than one beside each other a list can end in the middle of a row. The next
+    /// list helps out, or there would be a hole above the Shorts.
+    private func filled(_ blocks: [Block], _ count: Int) -> [Block] {
+        guard count > 1 else { return blocks }
+        var all = blocks
+        for place in all.indices where all[place].layout == .list {
+            while all[place].items.count % count != 0,
+                  let next = all.indices.first(where: { $0 > place && all[$0].layout == .list && all[$0].title == nil && !all[$0].items.isEmpty }) {
+                all[place].items.append(all[next].items.removeFirst())
+            }
+        }
+        return all.filter { !$0.items.isEmpty }
+    }
+
     var body: some View {
         GeometryReader { area in
             // One on a phone, two on an unfolded one, more on an iPad.
@@ -243,7 +257,7 @@ struct FeedList<Top: View>: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 24) {
                     top
-                    ForEach(blocks, id: \.items.first?.id) { block in
+                    ForEach(filled(blocks, count), id: \.items.first?.id) { block in
                         if block.layout == .list {
                             LazyVGrid(columns: columns, spacing: 24) {
                                 ForEach(Array(block.items.enumerated()), id: \.element.id) { place, item in

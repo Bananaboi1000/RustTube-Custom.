@@ -2,7 +2,6 @@
 // app people get.
 
 #if DEBUG
-import AVFoundation
 import SwiftUI
 
 enum Trying {
@@ -25,47 +24,30 @@ enum Trying {
         case "extra": Router.shared.show(.extra)
         default: break
         }
-        if wish.bool(forKey: "rates") { Task { await measureRates() } }
         if wish.bool(forKey: "account") { Subscribed.shared.showDemo() }
-        if wish.bool(forKey: "landscape") {
+        if wish.bool(forKey: "demo") { PlayerModel.shared.openDemo(small: wish.bool(forKey: "small")) }
+        if wish.bool(forKey: "full") {
+            // The player has to be there first.
             Task {
-                try? await Task.sleep(for: .seconds(2))
-                Turning.to(.landscapeRight)
+                try? await Task.sleep(for: .seconds(3))
+                Turning.fill(true)
             }
         }
-        if wish.bool(forKey: "demo") { PlayerModel.shared.openDemo(small: wish.bool(forKey: "small")) }
     }
 }
 
-extension Trying {
-    /// How well streams without extra pictures for winding, like YouTube's, play at high
-    /// speeds: how far they get in eight seconds, and how many pictures they show.
-    @MainActor
-    static func measureRates() async {
-        let apple = "https://devstreaming-cdn.apple.com/videos/streaming/examples/"
-        for stream in ["bipbop_16x9/gear4/prog_index.m3u8", "img_bipbop_adv_example_fmp4/v5/prog_index.m3u8"] {
-            for rate: Float in [1, 2, 2.5, 3] {
-                let item = AVPlayerItem(url: URL(string: apple + stream)!)
-                item.audioTimePitchAlgorithm = .spectral
-                let output = AVPlayerItemVideoOutput(pixelBufferAttributes: nil)
-                item.add(output)
-                let player = AVPlayer(playerItem: item)
-                player.playImmediately(atRate: rate)
-                for _ in 0..<40 where item.currentTime().seconds < 2 { try? await Task.sleep(for: .milliseconds(250)) }
-                let (start, from) = (Date(), item.currentTime().seconds)
-                var pictures = 0
-                while -start.timeIntervalSinceNow < 8 {
-                    let now = output.itemTime(forHostTime: CACurrentMediaTime())
-                    if output.hasNewPixelBuffer(forItemTime: now), output.copyPixelBuffer(forItemTime: now, itemTimeForDisplay: nil) != nil { pictures += 1 }
-                    try? await Task.sleep(for: .milliseconds(8))
-                }
-                let sound = item.tracks.filter { $0.assetTrack?.mediaType == .audio }.map(\.isEnabled)
-                let words = "[rates] \(stream.prefix(14)) wanted \(rate), is \(player.rate), went \(String(format: "%.1f", item.currentTime().seconds - from)) s in 8 s, \(pictures) pictures, sound \(sound), may wind \(item.canPlayFastForward), stalls \(item.accessLog()?.events.last?.numberOfStalls ?? -1), problem \(item.error?.localizedDescription ?? "none")\n"
-                FileHandle.standardError.write(Data(words.utf8))
-                player.pause()
+/// `-landscape YES`: the app as wide as a turned screen, made small. A script can't turn a
+/// simulator.
+struct Turned: ViewModifier {
+    func body(content: Content) -> some View {
+        if UserDefaults.standard.bool(forKey: "landscape") {
+            GeometryReader { area in
+                let (width, height) = (area.size.width, area.size.height)
+                content.frame(width: height, height: width).scaleEffect(width / height, anchor: .topLeading)
             }
+        } else {
+            content
         }
-        FileHandle.standardError.write(Data("[rates] done\n".utf8))
     }
 }
 

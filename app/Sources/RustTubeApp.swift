@@ -9,7 +9,13 @@ struct RustTubeApp: App {
     @UIApplicationDelegateAdaptor private var delegate: AppDelegate
 
     var body: some Scene {
-        WindowGroup { Main().modifier(Themed(isWindow: true)) }
+        WindowGroup {
+            #if DEBUG
+            Main().modifier(Themed(isWindow: true)).modifier(Turned())
+            #else
+            Main().modifier(Themed(isWindow: true))
+            #endif
+        }
     }
 }
 

@@ -934,11 +934,11 @@ final class PlayerModel: NSObject {
     }
 
     private func passQuickly() {
-        let isQuiet = !isHeld && speed < 3 && pauses.contains { $0.start <= seconds && seconds < $0.end }
+        let isQuiet = !isHeld && speed < 2 && pauses.contains { $0.start <= seconds && seconds < $0.end }
         guard isQuiet != self.isQuiet else { return }
         self.isQuiet = isQuiet
         guard isPlaying, !isHeld else { return }
-        player.rate = isQuiet ? min(speed * 2.5, 3) : speed
+        player.rate = isQuiet ? 2 : speed
         updateLockScreen()
     }
 

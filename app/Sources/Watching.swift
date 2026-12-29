@@ -113,7 +113,7 @@ struct WatchingPage: View {
             }
             Rows(title: "Speed and quality") {
                 choice("Speed", $watching.usualSpeed, Speeds.all.map(Double.init)) { Speeds.name(Float($0)) }
-                choice("Speed while you hold the video", $watching.holdSpeed, [1.5, 2, 2.5, 3]) { Speeds.name(Float($0)) }
+                choice("Speed while you hold the video", $watching.holdSpeed, [1.25, 1.5, 1.75, 2]) { Speeds.name(Float($0)) }
                 choice("Quality on Wi-Fi", $watching.wifiHeight, [0, 2160, 1440, 1080, 720, 480, 360], height)
                 choice("Quality on mobile data", $watching.mobileHeight, [0, 1080, 720, 480, 360, 240, 144], height)
                 toggle("Remember for each channel", "A channel keeps the speed and captions you choose while watching it.", features.toggle(.habits))

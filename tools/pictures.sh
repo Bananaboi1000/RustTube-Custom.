@@ -51,14 +51,6 @@ picture black 6 -mode dark -black YES
 picture french 6 -mode dark -tab you -page watching -AppleLanguages "(fr)"
 picture chinese 6 -mode light -tab you -AppleLanguages "(zh-Hans)"
 
-# How streams like YouTube's play faster than twice as fast
-xcrun simctl terminate "$phone" $id 2> /dev/null || true
-xcrun simctl launch --stderr="$PWD/$out/rates.txt" "$phone" $id -rates YES > /dev/null || true
-for _ in $(seq 1 60); do
-  if grep -q 'rates. done' "$out/rates.txt" 2> /dev/null; then break; fi
-  sleep 2
-done
-grep -F '[rates]' "$out/rates.txt" || echo "No answer about the speeds"
 xcrun simctl shutdown "$phone" || true
 
 # An iPad for what a large screen shows
@@ -74,7 +66,9 @@ if [ -n "$phone" ]; then
   picture pad-home 25 -mode dark
   picture pad-channels 14 -mode dark -tab subscriptions -account YES
   picture pad-player 10 -mode dark -demo YES
-  picture pad-player-wide 12 -mode dark -demo YES -landscape YES
+  picture pad-turned 8 -mode dark -landscape YES
+  picture pad-player-turned 10 -mode dark -demo YES -landscape YES
+  picture pad-player-full 10 -mode dark -demo YES -landscape YES -full YES
   picture pad-look 5 -mode light -tab you -page look
 fi
 

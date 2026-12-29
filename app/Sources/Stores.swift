@@ -239,9 +239,10 @@ extension Item {
     static func isPrivate(_ id: String) -> Bool { id == "WL" || id == "LL" }
 }
 
-/// How fast a video can play.
+/// How fast a video can play. Twice is the most: beyond that Apple's player shows three
+/// pictures a second of streams like YouTube's (measured, also with `canPlayFastForward` off).
 enum Speeds {
-    static let all: [Float] = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3]
+    static let all: [Float] = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]
 
     static func name(_ speed: Float) -> String { speed == 1 ? String(localized: "Normal") : "\(speed.formatted())×" }
 }

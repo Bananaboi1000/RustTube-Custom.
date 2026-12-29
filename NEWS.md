@@ -9,7 +9,7 @@ The button "Publish" on GitHub shows the part of the current version.
 - Tap the tab you are on to go back to the top
 - Subscribers and number of videos on channel pages
 - A black theme, and five other app icons
-- Speeds up to 3×, also while you hold the video
+- Choose how fast a video plays while you hold it
 - The swipes for brightness and volume can be turned off
 - More room on unfolded iPhones and iPads
 - French and Chinese
