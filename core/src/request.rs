@@ -70,6 +70,11 @@ pub enum Ask {
         channel: String,
         on: bool,
     },
+    /// Writes below a video.
+    Comment {
+        video: String,
+        text: String,
+    },
     /// Whether the account likes a video and is subscribed to its channel, see
     /// [`crate::standing`]. Without the video only the channel is named.
     Standing {
@@ -271,6 +276,17 @@ pub fn request(ask: &Ask, place: &Place, key: Option<&str>) -> Option<Request> {
             mine(path, json!({ "channelIds": [channel] }))
         }
 
+        Ask::Comment { video, text } if is_video_id(video) && !text.trim().is_empty() => {
+            // Which video, as YouTube's own page writes it
+            let start = [0x12, video.len() as u8];
+            let place = [&start[..], video.as_bytes(), &[0x2A, 0, 0x50, 7]].concat();
+            let params = escaped(&base64(&place));
+            mine(
+                "comment/create_comment",
+                json!({ "commentText": text.trim(), "createCommentParams": params }),
+            )
+        }
+
         Ask::Standing {
             video: Some(video), ..
         } if is_video_id(video) => mine("next", json!({ "videoId": video })),
@@ -327,6 +343,7 @@ pub fn request(ask: &Ask, place: &Place, key: Option<&str>) -> Option<Request> {
         | Ask::History { .. }
         | Ask::Like { .. }
         | Ask::Subscribe { .. }
+        | Ask::Comment { .. }
         | Ask::Standing { .. }
         | Ask::Script { .. } => None,
     }
@@ -536,6 +553,17 @@ mod tests {
         let page = br#"x"VISITOR_DATA":"Cgt%3D"y"#;
         assert_eq!(visitor(page).as_deref(), Some("Cgt%3D"));
         assert_eq!(visitor(b"nothing"), None);
+    }
+
+    #[test]
+    fn a_comment_needs_an_account_and_words() {
+        let wish = r#"{"ask":"comment","video":"jNQXAC9IVRw","text":" Nice elephants "}"#;
+        assert!(ask(wish, None).is_none());
+        let body = ask(wish, Some("k")).unwrap().body.unwrap();
+        assert!(body.contains(r#""commentText":"Nice elephants""#));
+        assert!(body.contains(r#""createCommentParams":"EgtqTlFYQUM5SVZSdyoAUAc%3D""#));
+        let empty = r#"{"ask":"comment","video":"jNQXAC9IVRw","text":" "}"#;
+        assert!(ask(empty, Some("k")).is_none());
     }
 
     #[test]

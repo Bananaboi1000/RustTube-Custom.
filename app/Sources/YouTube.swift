@@ -13,6 +13,7 @@ struct Ask: Encodable, Sendable {
     var id: String?
     var params: String?
     var video: String?
+    var text: String?
     var visitor: String?
     var page: String?
     var stamp: Int?
@@ -366,6 +367,19 @@ actor YouTube {
 
     func subscribe(to channel: String, _ on: Bool, key: String) async throws {
         _ = try await send(Ask(ask: "subscribe", channel: channel, on: on, key: key))
+    }
+
+    /// Asked for without the account, like the page of the video.
+    func comments(_ token: String) async throws -> Comments {
+        let reply = try await send(Ask(ask: "watchmore", token: token))
+        guard let comments: Comments = Core.value(rt_comments, reply) else { throw Problem.unreadable }
+        return comments
+    }
+
+    /// Public, with the name of the account.
+    func comment(on video: String, _ text: String, key: String) async throws {
+        let reply = try await send(Ask(ask: "comment", video: video, text: text, key: key))
+        guard Core.value(rt_written, reply) == true else { throw Problem.youtube("YouTube didn't take the comment.") }
     }
 
     func historyAddresses(_ video: String, key: String) async -> HistoryAddresses? {

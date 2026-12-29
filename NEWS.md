@@ -2,6 +2,12 @@
 
 The button "Publish" on GitHub shows the part of the current version.
 
+## 0.3.1
+
+- Comments below videos and Shorts: read them, open the replies, sort them, write your own
+- Subscribe button on the page of a channel
+- The small player closes at once, and its buttons are easier to hit
+
 ## 0.3.0
 
 - Floating dock instead of the tab bar

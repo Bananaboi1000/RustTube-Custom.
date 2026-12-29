@@ -366,6 +366,9 @@ struct MineScreen: View {
 struct ChannelScreen: View {
     var channel: Channel
     @State private var list = ListModel()
+    @State private var account = Account.shared
+    /// Nothing until YouTube has told.
+    @State private var isSubscribed: Bool?
     @Environment(\.palette) private var palette
 
     var body: some View {
@@ -380,11 +383,43 @@ struct ChannelScreen: View {
                     if channel.verified { Image(systemName: "checkmark.seal.fill").foregroundStyle(palette[.primary]) }
                 }
                 .foregroundStyle(palette[.onSurface])
+                if account.isSignedIn, channel.id != nil {
+                    let isOn = isSubscribed ?? false
+                    Button { subscribe(!isOn) } label: { Label(isOn ? "Subscribed" : "Subscribe", systemImage: isOn ? "checkmark" : "plus") }
+                        .buttonStyle(MaterialButton(look: isOn ? .tonal : .filled))
+                        // Better nothing for a moment than something wrong
+                        .opacity(isSubscribed == nil ? 0 : 1)
+                        .disabled(isSubscribed == nil)
+                        .animation(Motion.spatialFast, value: isOn)
+                        .sensoryFeedback(.success, trigger: isOn)
+                }
             }
             .frame(maxWidth: .infinity)
             .padding(16)
         }
         .task { if list.feed.isEmpty { load() } }
+        .task(id: account.isSignedIn) { await learn() }
+    }
+
+    private func learn() async {
+        isSubscribed = nil
+        guard account.isSignedIn, let id = channel.id, let key = try? await account.key() else { return }
+        let found = await YouTube.shared.standing(nil, channel: id, key: key)
+        if !Task.isCancelled { withAnimation(Motion.effect) { isSubscribed = found?.subscribed ?? false } }
+    }
+
+    private func subscribe(_ on: Bool) {
+        guard let id = channel.id else { return }
+        let before = isSubscribed
+        isSubscribed = on
+        Task {
+            do {
+                try await YouTube.shared.subscribe(to: id, on, key: account.key())
+                PlayerModel.shared.heard(id, isSubscribed: on)
+            } catch {
+                isSubscribed = before
+            }
+        }
     }
 
     private func load() {
