@@ -113,13 +113,6 @@ struct Chapter: Codable, Hashable, Sendable {
     var title: String
 }
 
-/// A part of a video to jump over.
-struct Part: Codable, Hashable, Sendable {
-    var start: Double
-    var end: Double
-    var category: String
-}
-
 struct Votes: Codable, Sendable {
     var likes: String
     var dislikes: String

@@ -318,16 +318,6 @@ actor YouTube {
         return try await load(URLRequest(url: url))
     }
 
-    /// The parts to jump over. SponsorBlock says "not found" when there are none.
-    func sponsors(_ video: String, _ kinds: [String], auto: [String]) async -> [Part] {
-        struct Wish: Encodable { var video: String; var categories: [String] }
-        struct Which: Encodable { var video: String; var auto: [String] }
-        guard !kinds.isEmpty, let wish = try? JSONEncoder().encode(Wish(video: video, categories: kinds)),
-              let address = Core.text(rt_sponsor_address, wish), let reply = try? await get(address)
-        else { return [] }
-        return Core.value(rt_sponsors, Core.joined(Which(video: video, auto: auto), reply)) ?? []
-    }
-
     func votes(_ video: String) async -> Votes? {
         guard let reply = try? await get("https://returnyoutubedislikeapi.com/votes?videoId=\(video)") else { return nil }
         return Core.value(rt_votes, reply)

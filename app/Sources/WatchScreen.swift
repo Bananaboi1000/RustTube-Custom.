@@ -242,13 +242,6 @@ private struct Timeline: View {
     var touched: () -> Void
     @State private var model = PlayerModel.shared
 
-    private var marks: [WavyBar.Mark] {
-        guard model.length > 0 else { return [] }
-        return model.parts.map { part in
-            WavyBar.Mark(start: part.start / model.length, end: part.end / model.length, color: SkipKind.color(of: part.category))
-        }
-    }
-
     private var gaps: [Double] {
         guard model.length > 0, let chapters = model.page?.chapters else { return [] }
         return chapters.dropFirst().map { $0.start / model.length }
@@ -278,7 +271,6 @@ private struct Timeline: View {
                     value: model.length > 0 ? min(model.seconds / model.length, 1) : 0,
                     // No waves nobody sees
                     isPlaying: model.isPlaying && !model.isWaiting && isVisible,
-                    marks: marks,
                     gaps: gaps,
                     seek: { model.seek(to: $0 * model.length) },
                     dragged: {
@@ -330,28 +322,6 @@ private struct Controls: View {
         var value: Double
     }
 
-    /// "Skip" while a part is running, "Undo" after one was skipped.
-    @ViewBuilder
-    private var answers: some View {
-        Group {
-            if let part = model.offer {
-                Button { model.skip(part) } label: { Label("Skip \(SkipKind.name(of: part.category).lowercased())", systemImage: "forward.end.fill") }
-                    .buttonStyle(MaterialButton())
-            } else if let part = model.skipped {
-                Button { model.undoSkip() } label: { Label("Skipped \(SkipKind.name(of: part.category).lowercased())", systemImage: "arrow.uturn.backward") }
-                    .buttonStyle(MaterialButton())
-                    .accessibilityHint("Goes back")
-            }
-        }
-        .transition(.move(edge: .trailing).combined(with: .opacity))
-        .lineLimit(1)
-        // Upright there is little room: with the controls it goes between the buttons at the top.
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: isShown && !isWide ? .top : .bottomTrailing)
-        .padding(.horizontal, isWide ? max(insets.trailing, 16) : isShown ? 96 : 12)
-        .padding(.top, 2)
-        .padding(.bottom, isShown ? 76 : 16)
-    }
-
     private func pill(_ words: String, _ icon: String) -> some View {
         Label(words, systemImage: icon)
             .font(.label.monospacedDigit())
@@ -379,7 +349,7 @@ private struct Controls: View {
             CaptionLine(isWide: isWide, isRaised: isVisible)
             if model.isHeld { pill("2×", "forward.fill").frame(maxHeight: .infinity, alignment: .top).padding(.top, 14) }
             if let level { pill("\(Int(level.value * 100)) %", level.icon) }
-            if let next = model.upNext { UpNext(item: next) } else { answers }
+            if let next = model.upNext { UpNext(item: next) }
         }
         .onAppear(perform: hideLater)
         .onDisappear {
@@ -495,7 +465,6 @@ private struct Controls: View {
             round("chevron.down", "Make small", action: minimize)
             if isWide { Text(model.item?.title ?? "").font(.title2).lineLimit(1) }
             Spacer()
-            if model.canOpenWindow { round("pip.enter", "Small window") { model.openWindow() } }
             Menu {
                 Picker("Quality", selection: Binding(get: { model.limit }, set: { model.choose($0) })) {
                     Text("Automatic").tag(Int?.none)

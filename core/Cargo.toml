@@ -12,7 +12,6 @@ crate-type = ["staticlib", "rlib"]
 material-colors = { version = "0.5.0", default-features = false, features = ["libm", "quantize"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-sha2 = "0.10"
 
 [[example]]
 name = "speed"

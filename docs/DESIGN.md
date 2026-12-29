@@ -39,7 +39,7 @@ The core never touches the network or the disk. It turns questions into requests
 | `core/src/theme.rs` | Colors, the same as in the [Firefox extension](https://github.com/TrapNewz/RustTube) |
 | `core/src/lib.rs` | The functions Swift calls. Bytes in, bytes out |
 | `app/Sources/YouTube.swift` | Sends requests, remembers replies, starts loading early |
-| `app/Sources/Player.swift` | Plays, also in the background and in the small window |
+| `app/Sources/Player.swift` | Plays, also in the background |
 | `app/Sources/WatchScreen.swift` | The large player, the small one and everything between |
 | `app/Sources/Parts.swift`, `Theme.swift` | Material parts and springs |
 
@@ -51,7 +51,7 @@ The core never touches the network or the disk. It turns questions into requests
 - Phones that can decode AV1 get it: the same picture with less data.
 - Pictures are made small and decoded away from the main thread.
 - Nothing is loaded for ads, reports or tracking.
-- Two others are asked, and both can be turned off: SponsorBlock gets four letters of a scrambled video id, Return YouTube Dislike gets the video id.
+- One other service is asked, and it can be turned off: Return YouTube Dislike gets the video id.
 
 How it compares with YouTube's own app was not measured yet.
 

@@ -12,12 +12,12 @@ Unofficial. Not connected to YouTube or Google.
 
 - **Your YouTube:** recommendations, subscriptions, likes and history, or no account at all
 - **No ads:** they are never asked for
-- **Keeps playing** with the screen off, or in a small window over other apps
+- **Keeps playing** with the screen off
 - **Material look:** eight colors, one of them taken from the video you watch, light and dark, and movement you can calm down or switch off
 - **Less tracking:** no usage reports, no ad tracking, no cookies. [What YouTube still sees](docs/DESIGN.md#privacy)
 - Up to 4K where the phone can decode it, quality and speed, double tap to jump, Hide Shorts
 
-- Skips sponsors, shows dislikes, plays a queue, stops by itself at night. [What else is planned](docs/FEATURES.md)
+- Shows dislikes, plays a queue, stops by itself at night. [What else is planned](docs/FEATURES.md)
 
 There are no comments, downloads or notifications yet.
 

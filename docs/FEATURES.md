@@ -7,7 +7,7 @@ What YTKACE, YouTube Plus, YouMod, uYouEnhanced, YouTube-X, YouPiP, YTUHD, Retur
 | Feature | Known from | In RustTube |
 | --- | --- | --- |
 | No ads in videos, lists and Shorts | all | Never asked for, so nothing has to be blocked |
-| Background play, small window | all | Part of the app |
+| Background play | all | Part of the app |
 | Up to 4K, AV1 | YTUHD | Only where the phone has a chip for it, to save battery |
 | Quality and speed, clean links, Hide Shorts, 120 pictures a second | YTKACE and others | |
 | Own colors, light and dark | OLED themes | Eight Material colors, one taken from the video |
@@ -16,7 +16,6 @@ What YTKACE, YouTube Plus, YouMod, uYouEnhanced, YouTube-X, YouPiP, YTUHD, Retur
 
 | Feature | Known from | In RustTube |
 | --- | --- | --- |
-| Skip sponsors, intros and more | SponsorBlock in all | Overlapping parts are joined, so it jumps once. Only part of a scrambled video id is sent |
 | Dislikes | Return YouTube Dislike | |
 | Chapters and captions | YouTube, YTKACE | |
 | Autoplay, queue, loop | YTKACE | |
@@ -39,8 +38,8 @@ Hide AI channels, mixes, live videos, playables and members-only videos. Pure bl
 - **Cleaning up Google's app**, a large part of all settings: Premium prompts, Cast, Clip, Thanks, Remix, end screens, watermarks, surveys, update prompts. RustTube never had them.
 - **Repairs of Google's app:** playback fixes, version tricks, sign-in fixes for changed apps.
 - **Pretending to be Premium.**
-- **Downloads:** left out for now.
+- **Downloads, SponsorBlock and the small window** are in the tweak [RustTube Extra](https://github.com/TrapNewz/RustTube-Extra) for Google's app, and only there. The owner decided that.
 
 ## Thanks for the data
 
-[SponsorBlock](https://sponsor.ajay.app) (CC BY-NC-SA 4.0) and [Return YouTube Dislike](https://returnyoutubedislike.com).
+[Return YouTube Dislike](https://returnyoutubedislike.com).

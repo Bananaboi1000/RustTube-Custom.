@@ -50,7 +50,7 @@ source = {
             "developerName": "TrapNewz",
             "subtitle": "A fast video app, open source",
             "localizedDescription": (
-                "Watches YouTube videos without ads, with SponsorBlock, a queue, captions and background play. "
+                "Watches YouTube videos without ads, with a queue, captions and background play. "
                 "Free and open source. A test version, not connected to YouTube or Google."
             ),
             "iconURL": f"{FILES}/icon.png",

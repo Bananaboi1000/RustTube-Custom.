@@ -299,13 +299,12 @@ struct PrivacyPage: View {
                 fact("Cookies", "None are kept. YouTube gets a new visitor code each time RustTube starts.")
                 fact("Your account, where it isn't needed", "Searching and loading videos happen without your name.")
             }
-            Rows(title: "Others who are asked") {
-                fact("SponsorBlock", "Finds the parts to skip. It gets four letters of a scrambled video id, which fit many videos. Turn all parts off, and it is never asked.")
+            Rows(title: "Someone else who is asked") {
                 fact("Return YouTube Dislike", "Counts the dislikes. It gets the id of each video you open, but not your name. You can turn it off under Watching.")
             }
             Rows(title: "Good to know") {
                 fact("Where you stopped", "Kept on this iPhone only, for up to 100 videos. You can turn it off under Watching.")
-                fact("What YouTube still sees", "Your internet address, as every website does, and with an account what you like, subscribe to and watch. SponsorBlock and Return YouTube Dislike see your internet address, too.")
+                fact("What YouTube still sees", "Your internet address, as every website does, and with an account what you like, subscribe to and watch. Return YouTube Dislike sees your internet address, too.")
             }
         }
     }

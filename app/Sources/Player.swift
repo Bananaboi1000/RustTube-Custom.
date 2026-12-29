@@ -1,4 +1,4 @@
-// Plays videos, also in the background and in a small window over other apps.
+// Plays videos, also in the background.
 
 import AVKit
 import Combine
@@ -38,10 +38,6 @@ final class PlayerModel: NSObject {
         }
     }
 
-    /// Parts to jump over, the one that is offered now, and the one just skipped.
-    private(set) var parts: [Part] = []
-    private(set) var offer: Part?
-    private(set) var skipped: Part?
     private(set) var votes: Votes?
     private(set) var captions: [Caption] = []
     private(set) var caption: Caption?
@@ -55,13 +51,11 @@ final class PlayerModel: NSObject {
     private(set) var isHeld = false
 
     @ObservationIgnored private var before: [Item] = []
-    @ObservationIgnored private var kept: Set<Part> = []
     @ObservationIgnored private var sleeping: Task<Void, Never>?
     @ObservationIgnored private var starting: Task<Void, Never>?
 
     @ObservationIgnored let surface = PlayerSurface()
     @ObservationIgnored private let player = AVPlayer()
-    @ObservationIgnored private var window: AVPictureInPictureController?
     @ObservationIgnored private var playlists: Playlists?
     @ObservationIgnored private var ways: [Way] = []
     @ObservationIgnored private var opening: Task<Void, Never>?
@@ -126,10 +120,6 @@ final class PlayerModel: NSObject {
         limit = Watching.shared.usualLimit
         speed = Float(Watching.shared.usualSpeed)
         load(new)
-        Task {
-            let parts = await YouTube.shared.sponsors(new.id, Watching.shared.wantedKinds, auto: Watching.shared.autoKinds)
-            if item?.id == new.id { self.parts = parts }
-        }
         if Watching.shared.showsDislikes {
             Task {
                 let votes = await YouTube.shared.votes(new.id)
@@ -171,8 +161,8 @@ final class PlayerModel: NSObject {
         keepPlace(isLeaving: true)
         opening?.cancel()
         starting?.cancel()
-        (parts, offer, skipped, votes, upNext) = ([], nil, nil, nil, nil)
-        (captions, caption, lines, kept, isHeld) = ([], nil, [], [], false)
+        (votes, upNext) = (nil, nil)
+        (captions, caption, lines, isHeld) = ([], nil, [], false)
         chapter = nil
         watchingItem = []
         player.replaceCurrentItem(with: nil)
@@ -301,7 +291,6 @@ final class PlayerModel: NSObject {
 
     func toggle() {
         if hasEnded {
-            kept = []
             seek(to: 0)
             player.playImmediately(atRate: speed)
         } else if player.timeControlStatus == .paused {
@@ -346,10 +335,6 @@ final class PlayerModel: NSObject {
         }
     }
 
-    func openWindow() { window?.startPictureInPicture() }
-
-    var canOpenWindow: Bool { AVPictureInPictureController.isPictureInPictureSupported() }
-
     /// How much is loaded, from 0 to 1.
     var loaded: Double {
         guard length > 0, let range = player.currentItem?.loadedTimeRanges.last?.timeRangeValue else { return 0 }
@@ -378,7 +363,6 @@ final class PlayerModel: NSObject {
                 self.seconds = time.seconds
                 let chapter = self.page?.chapters.last { $0.start <= time.seconds + 0.5 }
                 if chapter != self.chapter { self.chapter = chapter }
-                self.jump()
                 self.prepareNext()
                 if abs(self.seconds - self.savedAt) >= 5 { self.keepPlace(isLeaving: false) }
                 self.report(isLast: false)
@@ -398,20 +382,12 @@ final class PlayerModel: NSObject {
             keepPlace(isLeaving: true)
             // iOS stops a video nobody can see. Without a picture it is only
             // sound, and that goes on.
-            // Where the small window can open, the picture has to stay: it opens in this
-            // very moment. If it doesn't, the policy of the player keeps the sound going.
-            if window?.isPictureInPicturePossible != true { surface.playerLayer.player = nil }
+            surface.playerLayer.player = nil
         }.store(in: &watching)
         center.publisher(for: UIApplication.willEnterForegroundNotification).sink { [weak self] _ in
             guard let self else { return }
             surface.playerLayer.player = player
         }.store(in: &watching)
-
-        if canOpenWindow {
-            window = AVPictureInPictureController(playerLayer: surface.playerLayer)
-            window?.canStartPictureInPictureAutomaticallyFromInline = true
-            window?.delegate = self
-        }
     }
 
     private func watch(_ new: AVPlayerItem) {
@@ -475,36 +451,6 @@ final class PlayerModel: NSObject {
         #endif
     }
 
-    // MARK: Jumping over parts
-
-    private func jump() {
-        let now = parts.first { $0.start <= seconds && seconds < $0.end - 0.5 && !kept.contains($0) }
-        guard let now else {
-            if offer != nil { withAnimation(Motion.spatialFast) { offer = nil } }
-            return
-        }
-        if Watching.shared.skip(now.category) == .auto { skip(now) } else if offer != now {
-            withAnimation(Motion.spatialFast) { offer = now }
-        }
-    }
-
-    func skip(_ part: Part) {
-        kept.insert(part)
-        seek(to: part.end)
-        withAnimation(Motion.spatialFast) { (offer, skipped) = (nil, part) }
-        Task {
-            try? await Task.sleep(for: .seconds(4))
-            if skipped == part { withAnimation(Motion.effect) { skipped = nil } }
-        }
-    }
-
-    /// Back into a part that was skipped. It is not skipped again.
-    func undoSkip() {
-        guard let part = skipped else { return }
-        seek(to: part.start)
-        withAnimation(Motion.effect) { skipped = nil }
-    }
-
     /// Saved every few seconds and not only at the end: iOS and people end apps without
     /// a warning.
     private func keepPlace(isLeaving: Bool) {
@@ -521,7 +467,6 @@ final class PlayerModel: NSObject {
     private func finish() {
         report(isLast: true)
         if loops, sleep != .end {
-            kept = []
             seek(to: 0)
             player.playImmediately(atRate: speed)
             return
@@ -685,19 +630,6 @@ final class PlayerModel: NSObject {
         // iOS asks for the picture on a thread of its own.
         info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: picture.size) { @Sendable _ in picture }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
-    }
-}
-
-extension PlayerModel: AVPictureInPictureControllerDelegate {
-    /// Back from the small window: show the video, wherever the person was.
-    nonisolated func pictureInPictureController(
-        _ controller: AVPictureInPictureController,
-        restoreUserInterfaceForPictureInPictureStopWithCompletionHandler done: @escaping (Bool) -> Void
-    ) {
-        MainActor.assumeIsolated {
-            isOpen = true
-            done(true)
-        }
     }
 }
 
