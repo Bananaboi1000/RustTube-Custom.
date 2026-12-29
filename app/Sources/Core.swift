@@ -177,7 +177,7 @@ struct SignInCode: Codable, Sendable, Equatable {
 }
 
 struct SignInKey: Codable, Sendable {
-    enum State: String, Codable, Sendable { case ready, waiting, slower, over }
+    enum State: String, Codable, Sendable { case ready, waiting, slower, over, gone }
 
     var `is`: State
     var access: String?

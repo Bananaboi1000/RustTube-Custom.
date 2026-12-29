@@ -89,7 +89,7 @@ final class Account {
             switch key.is {
             case .waiting: continue
             case .slower: wait += 5
-            case .over: throw Problem.youtube("Google did not accept the code. Try again.")
+            case .over, .gone: throw Problem.youtube("Google did not accept the code. Try again.")
             case .ready:
                 guard let access = key.access, let refresh = key.refresh else { throw Problem.unreadable }
                 keep(Saved(app: app, refresh: refresh, access: access, until: Self.end(of: key)))
@@ -130,7 +130,8 @@ final class Account {
         let reply = try await YouTube.shared.signIn(ask)
         guard let key: SignInKey = Core.value(rt_key, reply) else { throw Problem.unreadable }
         guard key.is == .ready, let access = key.access else {
-            // Access was taken away, for example in the Google account.
+            // Google can also be out of order for a moment. That is no reason to sign out.
+            guard key.is == .gone else { throw Problem.unreadable }
             saved = nil
             Keychain.delete()
             state = .signedOut
@@ -157,21 +158,36 @@ private enum Keychain {
         kSecAttrAccount: "YouTube",
     ]
 
+    /// Some tools sign an app in a way that iOS keeps the keychain from it. Then the key
+    /// lies in a file only this app can read, and not in backups either.
+    private static let spare = URL.applicationSupportDirectory.appending(path: "account")
+
     static func read() -> Data? {
         var found: CFTypeRef?
         let query = place.merging([kSecReturnData: true]) { $1 }
-        guard SecItemCopyMatching(query as CFDictionary, &found) == errSecSuccess else { return nil }
-        return found as? Data
+        if SecItemCopyMatching(query as CFDictionary, &found) == errSecSuccess { return found as? Data }
+        return try? Data(contentsOf: spare)
     }
 
     static func write(_ data: Data) {
-        delete()
-        let item = place.merging([
-            kSecValueData: data,
-            kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
-        ]) { $1 }
-        SecItemAdd(item as CFDictionary, nil)
+        // Changed in place and never deleted first: if something goes wrong, the old key is still there.
+        let new: [CFString: Any] = [kSecValueData: data, kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
+        var status = SecItemUpdate(place as CFDictionary, new as CFDictionary)
+        if status == errSecItemNotFound { status = SecItemAdd(place.merging(new) { $1 } as CFDictionary, nil) }
+        if status == errSecSuccess {
+            try? FileManager.default.removeItem(at: spare)
+            return
+        }
+        try? FileManager.default.createDirectory(at: URL.applicationSupportDirectory, withIntermediateDirectories: true)
+        try? data.write(to: spare, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        var file = spare
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? file.setResourceValues(values)
     }
 
-    static func delete() { SecItemDelete(place as CFDictionary) }
+    static func delete() {
+        SecItemDelete(place as CFDictionary)
+        try? FileManager.default.removeItem(at: spare)
+    }
 }

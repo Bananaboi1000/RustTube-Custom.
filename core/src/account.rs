@@ -83,8 +83,10 @@ pub enum Key {
     Waiting,
     /// Ask less often.
     Slower,
-    /// The code ran out, was refused, or access was taken away.
+    /// The code ran out or was refused, or Google has a problem of its own.
     Over,
+    /// The access was taken away for good, for example in the Google account.
+    Gone,
 }
 
 pub fn key(reply: &Json) -> Key {
@@ -98,6 +100,7 @@ pub fn key(reply: &Json) -> Key {
     match reply.text_at("error") {
         Some("authorization_pending") => Key::Waiting,
         Some("slow_down") => Key::Slower,
+        Some("invalid_grant") => Key::Gone,
         _ => Key::Over,
     }
 }
@@ -166,6 +169,9 @@ mod tests {
         assert_eq!(key(r#"{"error":"authorization_pending"}"#), Key::Waiting);
         assert_eq!(key(r#"{"error":"slow_down"}"#), Key::Slower);
         assert_eq!(key(r#"{"error":"access_denied"}"#), Key::Over);
+        // Only this one means that the person has to sign in again
+        assert_eq!(key(r#"{"error":"invalid_grant"}"#), Key::Gone);
+        assert_eq!(key(r#"{"error":"internal_failure"}"#), Key::Over);
         assert_eq!(
             key(r#"{"access_token":"a","expires_in":10}"#),
             Key::Ready {
