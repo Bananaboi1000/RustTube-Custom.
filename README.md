@@ -10,16 +10,17 @@ Unofficial. Not connected to YouTube or Google.
 
 ## What it does
 
-- **Your YouTube:** recommendations, subscriptions, likes and history, or no account at all
+- **Your YouTube:** recommendations, subscriptions, playlists, likes and history, or no account at all
 - **No ads:** they are never asked for
 - **Keeps playing** with the screen off, or above other apps (PiP)
 - **Two themes:** Material or Liquid Glass
-- **Colors:** eight colors, one of them taken from the video you watch, light and dark, and movement you can calm down or switch off
+- **Colors:** eight colors, one of them taken from the video you watch, light, dark and black, six app icons, and movement you can calm down or switch off
 - **Less tracking:** no usage reports, no ad tracking, no cookies. [What YouTube still sees](docs/DESIGN.md#privacy)
 - Up to 4K where the phone can decode it, quality and speed, double tap to jump, Hide Shorts
-
 - Comments: read, sort and write them
 - Shows dislikes, plays a queue, stops by itself at night. [What else is planned](docs/FEATURES.md)
+- Made for iPhone, also fills unfolded iPhones and iPads
+- English, French and Chinese
 
 There are no downloads or notifications yet.
 
