@@ -354,8 +354,12 @@ extension View {
             .background(palette[.surfaceContainer], in: RoundedRectangle(cornerRadius: 6, style: .continuous))
     }
 
-    /// Comes up from below, a moment after the one before it.
-    func rises(_ place: Int) -> some View { modifier(Rise(place: place)) }
+    /// Comes up from below, a moment after the one before it. Only the first few
+    /// do: moving every card that scrolls in would cost speed.
+    @ViewBuilder
+    func rises(_ place: Int) -> some View {
+        if place < 5 { modifier(Rise(place: place)) } else { self }
+    }
 }
 
 private struct Rise: ViewModifier {
@@ -369,7 +373,7 @@ private struct Rise: ViewModifier {
             .scaleEffect(isThere || Motion.isOff ? 1 : 0.97)
             .onAppear {
                 // Never more than a tenth of a second behind, or it feels slow.
-                withAnimation(Motion.spatial.delay(Double(min(place, 4)) * 0.025)) { isThere = true }
+                withAnimation(Motion.spatial.delay(Double(place) * 0.025)) { isThere = true }
             }
     }
 }

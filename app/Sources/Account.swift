@@ -42,8 +42,9 @@ final class Account {
     private init() {
         UserDefaults.standard.register(defaults: ["keepsHistory": true])
         keepsHistory = UserDefaults.standard.bool(forKey: "keepsHistory")
-        saved = Keychain.read().flatMap { try? JSONDecoder().decode(Saved.self, from: $0) }
-        state = saved == nil ? .signedOut : .signedIn
+        let found = Keychain.read().flatMap { try? JSONDecoder().decode(Saved.self, from: $0) }
+        saved = found
+        state = found == nil ? .signedOut : .signedIn
     }
 
     // MARK: Signing in and out
