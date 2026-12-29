@@ -272,6 +272,7 @@ struct FeedList<Top: View>: View {
                 .padding(.bottom, bottomRoom + 16)
             }
             .scrollDismissesKeyboard(.immediately)
+            .movesDock()
         }
         .background { Ground().ignoresSafeArea() }
     }
@@ -309,6 +310,30 @@ struct FeedList<Top: View>: View {
             }
             .scrollTargetBehavior(.viewAligned)
             .scrollIndicators(.hidden)
+        }
+    }
+}
+
+extension View {
+    /// For the scrolling of a whole page: the dock goes away on the way down.
+    func movesDock() -> some View { modifier(MovesDock()) }
+}
+
+private struct MovesDock: ViewModifier {
+    private struct Place: Equatable {
+        var now: Double
+        var end: Double
+    }
+
+    func body(content: Content) -> some View {
+        content.onScrollGeometryChange(for: Place.self) { area in
+            Place(
+                now: area.contentOffset.y + area.contentInsets.top,
+                end: area.contentSize.height + area.contentInsets.top + area.contentInsets.bottom - area.containerSize.height
+            )
+        } action: { old, new in
+            // A list that grows is no scrolling.
+            if old.end == new.end { Router.shared.scrolled(from: old.now, to: new.now, end: new.end) }
         }
     }
 }

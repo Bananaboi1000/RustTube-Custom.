@@ -14,6 +14,7 @@ The button "Publish" on GitHub shows the part of the current version.
 - Hide videos by words in their title, and no spoilers from channels you choose
 - "Where was I?", a short recap when you go on with a video (needs Apple Intelligence)
 - A slider for how clear the glass is
+- The dock hides while you scroll down (You > Look > Dock)
 - Sorted settings
 - Shorts can't get stuck between two videos anymore
 - Views and dates on channel pages

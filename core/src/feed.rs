@@ -673,6 +673,11 @@ pub fn mix(feeds: &[Feed], watched: &[String]) -> Feed {
         }]
     };
     Feed { blocks, more: None }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
 
     #[test]
     fn a_channels_own_page_has_no_line_with_its_name() {

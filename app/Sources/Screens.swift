@@ -41,8 +41,43 @@ final class Router {
         case shorts
     }
 
-    var tab = Tab.home
-    var paths: [Tab: [Place]] = [:]
+    var tab = Tab.home { didSet { showDock() } }
+    var paths: [Tab: [Place]] = [:] { didSet { showDock() } }
+
+    // MARK: The dock
+
+    /// Out of the way while someone scrolls down.
+    private(set) var isDockHidden = false
+    var hidesDock = UserDefaults.standard.object(forKey: "hidesDock") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(hidesDock, forKey: "hidesDock")
+            showDock()
+        }
+    }
+    /// Where the scrolling turned around last.
+    @ObservationIgnored private var turn = 0.0
+    @ObservationIgnored private var goesDown = false
+
+    func showDock() { setDock(hidden: false) }
+
+    private func setDock(hidden: Bool) {
+        guard hidden != isDockHidden else { return }
+        Smooth.shared.keep()
+        withAnimation(Motion.spatial) { isDockHidden = hidden }
+    }
+
+    /// `end` is how far the list can be scrolled. Past both ends it only bounces.
+    func scrolled(from old: Double, to new: Double, end: Double) {
+        guard hidesDock, !UIAccessibility.isVoiceOverRunning else { return }
+        if new < 40 { return showDock() }
+        guard new < end, new != old else { return }
+        if (new > old) != goesDown {
+            goesDown = new > old
+            turn = old
+        }
+        // A bit of a way first, so that a resting finger does nothing.
+        if goesDown, new - turn > 36 { setDock(hidden: true) } else if !goesDown, turn - new > 24 { showDock() }
+    }
 
     /// Shorts have a tab only for people who want one.
     var hasShorts = UserDefaults.standard.bool(forKey: "shortsTab") {

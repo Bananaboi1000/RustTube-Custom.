@@ -94,7 +94,8 @@ private struct Main: View {
             .overlay(alignment: .topLeading) {
                 if model.item != nil {
                     // Measured from the corner of the screen, not of the safe area.
-                    WatchScreen(below: dock + gap, size: size, insets: insets)
+                    // It takes the place of the dock when that is gone.
+                    WatchScreen(below: router.isDockHidden ? gap : dock + gap, size: size, insets: insets)
                         .offset(x: -insets.leading, y: -insets.top)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
@@ -106,9 +107,9 @@ private struct Main: View {
                     .frame(height: dock)
                     .frame(maxWidth: 420)
                     .padding(.horizontal, 16)
-                    .offset(y: insets.bottom - gap + (isLarge ? dock + gap + 24 : 0))
+                    .offset(y: insets.bottom - gap + (isLarge || router.isDockHidden ? dock + gap + 24 : 0))
                     .animation(Motion.spatial, value: isLarge)
-                    .allowsHitTesting(!isLarge)
+                    .allowsHitTesting(!isLarge && !router.isDockHidden)
                     .accessibilityHidden(isLarge)
             }
         }

@@ -27,7 +27,7 @@ struct YouScreen: View {
                     if let name = door.name { row(name, "puzzlepiece.extension", .extra, "SponsorBlock") }
                 }
                 Rows(title: "App") {
-                    row("Look", "paintpalette", .look, "Theme, color, animation")
+                    row("Look", "paintpalette", .look, "Theme, color, dock, animation")
                     row("Privacy", "hand.raised", .privacy, "History, and who gets to know what")
                     row("Updates", "arrow.down.circle", .updates, "Version \(Updates.mine)")
                     row("About RustTube", "info.circle", .about, "Code, tweak, thanks")
@@ -39,6 +39,7 @@ struct YouScreen: View {
             .padding(16)
             .padding(.bottom, bottomRoom)
         }
+        .movesDock()
         .background { Ground().ignoresSafeArea() }
     }
 
@@ -155,6 +156,7 @@ struct Page<Content: View>: View {
             .padding(16)
             .padding(.bottom, bottomRoom)
         }
+        .movesDock()
         .background { Ground().ignoresSafeArea() }
     }
 }
@@ -175,6 +177,7 @@ struct Explained: View {
 
 struct LookPage: View {
     @State private var theme = ThemeStore.shared
+    @State private var router = Router.shared
     @State private var hue = 0.5
     @Environment(\.palette) private var palette
     @Environment(\.colorScheme) private var scheme
@@ -211,6 +214,11 @@ struct LookPage: View {
             }
             Rows(title: "Light or dark") {
                 segments([(.system, "Like iPhone"), (.light, "Light"), (.dark, "Dark")], $theme.mode)
+            }
+            Rows(title: "Dock") {
+                Toggle(isOn: $router.hidesDock) { Explained(name: "Hide it while scrolling", words: "It goes away on the way down and comes back on the way up.") }
+                    .toggleStyle(MaterialSwitch())
+                    .row(palette)
             }
             Rows(title: "Animation") {
                 segments([(.expressive, "Expressive"), (.calm, "Calm"), (.off, "Off")], $theme.movement)
