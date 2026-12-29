@@ -25,8 +25,9 @@ There are no comments, downloads or notifications yet.
 
 Needs iOS 18 or newer. Apple does not allow apps like this in the App Store, so it has to be sideloaded:
 
-1. Download `RustTube.ipa` from the [releases](https://github.com/TrapNewz/RustTube-iOS/releases).
-2. Install it with AltStore, SideStore, FastSign or whatever you use. The IPA is not signed, these tools do that.
+- **Feather, AltStore or SideStore:** add this source, and new versions show up by themselves:
+  `https://github.com/TrapNewz/RustTube-iOS/releases/download/feather/feather.json`
+- **Anything else:** download `RustTube.ipa` from the [releases](https://github.com/TrapNewz/RustTube-iOS/releases). It is not signed, your tool does that.
 
 ## Build it yourself
 
