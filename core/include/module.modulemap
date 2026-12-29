@@ -1,0 +1,4 @@
+module RustTubeCore {
+    header "rusttube.h"
+    export *
+}

@@ -1,0 +1,489 @@
+//! What to ask YouTube, and how. The bytes themselves are carried by the
+//! phone's own network code, which keeps connections warm and knows about VPNs.
+
+use crate::feed::{is_id, is_video_id};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "ask", rename_all = "lowercase")]
+pub enum Ask {
+    Search {
+        query: String,
+        /// YouTube's code for a filter.
+        filter: Option<String>,
+    },
+    /// The rest of a search.
+    SearchMore {
+        token: String,
+    },
+    Suggest {
+        query: String,
+    },
+    Browse {
+        id: String,
+        params: Option<String>,
+    },
+    BrowseMore {
+        token: String,
+    },
+    /// Everything on the page around a video.
+    Watch {
+        video: String,
+    },
+    WatchMore {
+        token: String,
+    },
+    /// The streams of a video.
+    Player {
+        video: String,
+        visitor: Option<String>,
+    },
+    /// The front page, for [`crate::account::stamp`] and [`visitor`].
+    Front,
+
+    // From here on only with an account
+    /// Recommendations, subscriptions, history or playlists.
+    Mine {
+        page: Page,
+    },
+    MineMore {
+        token: String,
+    },
+    /// Where to report that a video was watched, for the history.
+    History {
+        video: String,
+        stamp: u64,
+    },
+    Like {
+        video: String,
+        like: Like,
+    },
+    Subscribe {
+        channel: String,
+        on: bool,
+    },
+
+    // Signing in, see [`crate::account`]
+    Television,
+    Script {
+        url: String,
+    },
+    Code {
+        app: String,
+        device: String,
+    },
+    Key {
+        app: String,
+        secret: String,
+        code: String,
+    },
+    Refresh {
+        app: String,
+        secret: String,
+        refresh: String,
+    },
+    /// Takes the key back at Google.
+    Revoke {
+        refresh: String,
+    },
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Page {
+    Home,
+    Subscriptions,
+    Channels,
+    History,
+    Library,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Like {
+    Like,
+    Dislike,
+    None,
+}
+
+/// Language and country, so titles and results fit the person.
+#[derive(Debug, Deserialize)]
+pub struct Place {
+    pub language: String,
+    pub country: String,
+}
+
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Request {
+    pub url: String,
+    pub headers: BTreeMap<&'static str, String>,
+    /// Nothing here means a plain GET.
+    pub body: Option<String>,
+}
+
+const API: &str = "https://www.youtube.com/youtubei/v1/";
+const DESKTOP: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
+const TELEVISION: &str = "Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/85.0.4183.93/7.1 Safari/537.36 WebAppManager";
+/// The agent that belongs to [`player_client`]. The video servers want to see
+/// the same one again.
+pub const PLAYER_AGENT: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15";
+
+const WEB_VERSION: &str = "2.20260206.01.00";
+const TV_VERSION: &str = "7.20260311.12.00";
+const PLAYER_VERSION: &str = "1.02";
+
+fn web_client(place: &Place) -> Value {
+    json!({
+        "clientName": "WEB", "clientVersion": WEB_VERSION,
+        "hl": place.language, "gl": place.country,
+    })
+}
+
+/// YouTube's app for televisions, the only one that takes the key we get.
+fn tv_client(place: &Place) -> Value {
+    json!({
+        "clientName": "TVHTML5", "clientVersion": TV_VERSION, "platform": "TV",
+        "hl": place.language, "gl": place.country,
+    })
+}
+
+/// Apple's headset. Its replies carry streams that Apple's player can read, and
+/// it is the one Opaline and YTKACE found to play without an account.
+fn player_client(place: &Place) -> Value {
+    json!({
+        "clientName": "VISIONOS", "clientVersion": PLAYER_VERSION,
+        "hl": place.language, "gl": place.country, "timeZone": "UTC", "utcOffsetMinutes": 0,
+        "deviceMake": "Apple", "deviceModel": "RealityDevice17,1",
+        "osName": "visionOS", "osVersion": "26.5.23O471", "userAgent": PLAYER_AGENT,
+    })
+}
+
+/// `key` is the account's. It is added to requests about the account and to no
+/// others: searching and playing work without telling YouTube who it is.
+pub fn request(ask: &Ask, place: &Place, key: Option<&str>) -> Option<Request> {
+    let web = |path: &str, extra: Value| {
+        let client = web_client(place);
+        Some(post(path, client, extra, DESKTOP, "1", WEB_VERSION))
+    };
+    let mine = |path: &str, extra: Value| {
+        let client = tv_client(place);
+        let mut request = post(path, client, extra, TELEVISION, "7", TV_VERSION);
+        let key = format!("Bearer {}", key?);
+        request.headers.insert("Authorization", key);
+        Some(request)
+    };
+    match ask {
+        Ask::Search { query, filter } => web("search", json!({ "query": query, "params": filter })),
+        Ask::SearchMore { token } => web("search", json!({ "continuation": token })),
+        Ask::Suggest { query } => Some(Request {
+            url: format!(
+                "https://suggestqueries-clients6.youtube.com/complete/search?client=firefox&ds=yt&hl={}&gl={}&q={}",
+                escaped(&place.language),
+                escaped(&place.country),
+                escaped(query)
+            ),
+            headers: BTreeMap::from([("User-Agent", DESKTOP.to_owned())]),
+            body: None,
+        }),
+        Ask::Browse { id, params } if is_id(id) => {
+            web("browse", json!({ "browseId": id, "params": params }))
+        }
+        Ask::BrowseMore { token } => web("browse", json!({ "continuation": token })),
+        Ask::Watch { video } if is_video_id(video) => web(
+            "next",
+            json!({ "videoId": video, "contentCheckOk": true, "racyCheckOk": true }),
+        ),
+        Ask::WatchMore { token } => web("next", json!({ "continuation": token })),
+        Ask::Player { video, visitor } if is_video_id(video) => {
+            let extra = json!({ "videoId": video, "contentCheckOk": true, "racyCheckOk": true });
+            let client = player_client(place);
+            let mut request = post("player", client, extra, PLAYER_AGENT, "101", PLAYER_VERSION);
+            if let Some(visitor) = visitor {
+                request.headers.insert("X-Goog-Visitor-Id", visitor.clone());
+            }
+            Some(request)
+        }
+        Ask::Front => Some(page("https://www.youtube.com/", DESKTOP)),
+
+        Ask::Mine { page } => {
+            let id = match page {
+                Page::Home => "FEwhat_to_watch",
+                Page::Subscriptions => "FEsubscriptions",
+                Page::Channels => "FEchannels",
+                Page::History => "FEhistory",
+                Page::Library => "FEmy_youtube",
+            };
+            mine("browse", json!({ "browseId": id }))
+        }
+        Ask::MineMore { token } => mine("browse", json!({ "continuation": token })),
+        Ask::History { video, stamp } if is_video_id(video) => mine(
+            "player",
+            json!({
+                "videoId": video, "contentCheckOk": true, "racyCheckOk": true,
+                "playbackContext": { "contentPlaybackContext": { "signatureTimestamp": stamp } },
+            }),
+        ),
+        Ask::Like { video, like } if is_video_id(video) => {
+            let path = match like {
+                Like::Like => "like/like",
+                Like::Dislike => "like/dislike",
+                Like::None => "like/removelike",
+            };
+            mine(path, json!({ "target": { "videoId": video } }))
+        }
+        Ask::Subscribe { channel, on } if is_id(channel) => {
+            let path = if *on {
+                "subscription/subscribe"
+            } else {
+                "subscription/unsubscribe"
+            };
+            mine(path, json!({ "channelIds": [channel] }))
+        }
+
+        Ask::Television => {
+            let agent = "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version";
+            Some(page("https://www.youtube.com/tv", agent))
+        }
+        Ask::Script { url } if url.starts_with("https://www.youtube.com/") => {
+            Some(page(url, DESKTOP))
+        }
+        Ask::Code { app, device } => google(
+            "device/code",
+            json!({
+                "client_id": app, "device_id": device, "device_model": "ytlr::",
+                "scope": "http://gdata.youtube.com https://www.googleapis.com/auth/youtube-paid-content",
+            }),
+        ),
+        Ask::Key { app, secret, code } => google(
+            "token",
+            json!({
+                "client_id": app, "client_secret": secret, "code": code,
+                "grant_type": "http://oauth.net/grant_type/device/1.0",
+            }),
+        ),
+        Ask::Refresh {
+            app,
+            secret,
+            refresh,
+        } => google(
+            "token",
+            json!({
+                "client_id": app, "client_secret": secret, "refresh_token": refresh,
+                "grant_type": "refresh_token",
+            }),
+        ),
+        Ask::Revoke { refresh } => Some(Request {
+            url: "https://oauth2.googleapis.com/revoke".to_owned(),
+            headers: BTreeMap::from([(
+                "Content-Type",
+                "application/x-www-form-urlencoded".to_owned(),
+            )]),
+            body: Some(format!("token={}", escaped(refresh))),
+        }),
+
+        // Something that is no id was given as one.
+        Ask::Browse { .. }
+        | Ask::Watch { .. }
+        | Ask::Player { .. }
+        | Ask::History { .. }
+        | Ask::Like { .. }
+        | Ask::Subscribe { .. }
+        | Ask::Script { .. } => None,
+    }
+}
+
+fn post(
+    path: &str,
+    client: Value,
+    extra: Value,
+    agent: &str,
+    number: &str,
+    version: &str,
+) -> Request {
+    let mut body = json!({ "context": { "client": client } });
+    if let (Value::Object(body), Value::Object(extra)) = (&mut body, extra) {
+        body.extend(extra.into_iter().filter(|(_, v)| !v.is_null()));
+    }
+    Request {
+        url: format!("{API}{path}?prettyPrint=false"),
+        headers: BTreeMap::from([
+            ("Content-Type", "application/json".to_owned()),
+            ("User-Agent", agent.to_owned()),
+            ("X-Youtube-Client-Name", number.to_owned()),
+            ("X-Youtube-Client-Version", version.to_owned()),
+        ]),
+        body: Some(body.to_string()),
+    }
+}
+
+fn page(url: &str, agent: &str) -> Request {
+    Request {
+        url: url.to_owned(),
+        headers: BTreeMap::from([
+            ("User-Agent", agent.to_owned()),
+            ("Accept-Language", "en-US".to_owned()),
+        ]),
+        body: None,
+    }
+}
+
+fn google(path: &str, body: Value) -> Option<Request> {
+    Some(Request {
+        url: format!("https://www.youtube.com/o/oauth2/{path}"),
+        headers: BTreeMap::from([("Content-Type", "application/json".to_owned())]),
+        body: Some(body.to_string()),
+    })
+}
+
+/// Makes text safe inside an address.
+fn escaped(text: &str) -> String {
+    use std::fmt::Write;
+    text.bytes().fold(String::new(), |mut out, b| {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(char::from(b));
+        } else {
+            let _ = write!(out, "%{b:02X}");
+        }
+        out
+    })
+}
+
+/// `["rust",["rust programming","rust game"],…]`
+pub fn suggestions(reply: &[u8]) -> Vec<String> {
+    // The server answers in Latin-1 for some languages.
+    let latin: String;
+    let reply = if std::str::from_utf8(reply).is_ok() {
+        reply
+    } else {
+        latin = reply.iter().map(|b| char::from(*b)).collect();
+        latin.as_bytes()
+    };
+    let Some(json) = crate::json::read(reply) else {
+        return Vec::new();
+    };
+    json.list_at("1")
+        .iter()
+        .filter_map(|s| s.text().map(str::to_owned))
+        .collect()
+}
+
+/// YouTube gives every visitor a code and expects to see it again.
+pub fn visitor(reply: &[u8]) -> Option<String> {
+    let page = String::from_utf8_lossy(reply);
+    let start = ["\"visitorData\":\"", "\"VISITOR_DATA\":\""]
+        .into_iter()
+        .find_map(|key| page.find(key).map(|at| at + key.len()))?;
+    let code = page[start..].split('"').next()?;
+    (!code.is_empty() && code.len() < 1000).then(|| code.to_owned())
+}
+
+/// Two short reports let a video appear in the history and count for the
+/// recommendations: one when it starts, one with how far it got. They are the
+/// only reports the app ever sends, and only with an account.
+/// `play` is a fresh code for each time a video is played.
+pub fn report(address: &str, play: &str, seconds: f64, started: bool) -> Option<String> {
+    let mark = if address.contains('?') { '&' } else { '?' };
+    let at = format!("{:.3}", seconds.max(0.0));
+    let span = if started {
+        String::new()
+    } else {
+        format!("&st=0&et={at}")
+    };
+    is_id(play).then(|| format!("{address}{mark}ver=2&cpn={play}&cmt={at}&el=detailpage{span}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const VIDEO: &str = "jNQXAC9IVRw";
+
+    fn ask(ask: &str, key: Option<&str>) -> Option<Request> {
+        let place = Place {
+            language: "en".into(),
+            country: "CA".into(),
+        };
+        request(&serde_json::from_str(ask).unwrap(), &place, key)
+    }
+
+    #[test]
+    fn the_account_is_only_named_where_it_is_needed() {
+        let without = [
+            r#"{"ask":"search","query":"cats"}"#.to_owned(),
+            r#"{"ask":"suggest","query":"cats"}"#.to_owned(),
+            r#"{"ask":"front"}"#.to_owned(),
+            format!(r#"{{"ask":"watch","video":"{VIDEO}"}}"#),
+            format!(r#"{{"ask":"player","video":"{VIDEO}"}}"#),
+        ];
+        for question in without {
+            let request = ask(&question, Some("SECRET")).unwrap();
+            assert!(!format!("{request:?}").contains("SECRET"), "{question}");
+        }
+        for question in [
+            r#"{"ask":"mine","page":"home"}"#.to_owned(),
+            format!(r#"{{"ask":"like","video":"{VIDEO}","like":"like"}}"#),
+        ] {
+            let request = ask(&question, Some("SECRET")).unwrap();
+            assert_eq!(request.headers["Authorization"], "Bearer SECRET");
+            assert!(request.url.starts_with("https://www.youtube.com/"));
+            assert_eq!(ask(&question, None), None, "nothing to ask without a key");
+        }
+    }
+
+    #[test]
+    fn only_ids_get_into_a_request() {
+        for bad in ["", "short", "jNQXAC9IVR/", "jNQXAC9IVRw&x=1"] {
+            let question = format!(r#"{{"ask":"player","video":"{bad}"}}"#);
+            assert_eq!(ask(&question, None), None, "{bad}");
+        }
+        let strange = r#"{"ask":"script","url":"https://example.org/a.js"}"#;
+        assert_eq!(ask(strange, None), None);
+    }
+
+    #[test]
+    fn words_are_safe_in_an_address() {
+        let request = ask(r#"{"ask":"suggest","query":"a b&c=é"}"#, None).unwrap();
+        assert!(request.url.ends_with("&q=a%20b%26c%3D%C3%A9"));
+        assert_eq!(request.body, None);
+    }
+
+    #[test]
+    fn empty_filters_are_left_out() {
+        let request = ask(r#"{"ask":"search","query":"cats"}"#, None).unwrap();
+        let body: Value = serde_json::from_str(&request.body.unwrap()).unwrap();
+        assert_eq!(body["query"], "cats");
+        assert_eq!(body["context"]["client"]["gl"], "CA");
+        assert!(body.get("params").is_none());
+    }
+
+    #[test]
+    fn suggestions_in_both_encodings() {
+        assert_eq!(
+            suggestions(br#"["r",["rust","ruby"],[]]"#),
+            ["rust", "ruby"]
+        );
+        assert_eq!(suggestions(b"[\"caf\",[\"caf\xe9\"]]"), ["café"]);
+        assert!(suggestions(b"<html>").is_empty());
+    }
+
+    #[test]
+    fn the_visitor_code_is_found() {
+        let page = br#"x"VISITOR_DATA":"Cgt%3D"y"#;
+        assert_eq!(visitor(page).as_deref(), Some("Cgt%3D"));
+        assert_eq!(visitor(b"nothing"), None);
+    }
+
+    #[test]
+    fn reports_say_how_far_the_video_got() {
+        let started = report("https://s.youtube.com/a?b=1", "abc", 0.0, true).unwrap();
+        assert_eq!(
+            started,
+            "https://s.youtube.com/a?b=1&ver=2&cpn=abc&cmt=0.000&el=detailpage"
+        );
+        let later = report("https://s.youtube.com/a", "abc", 61.5, false).unwrap();
+        assert!(later.ends_with("a?ver=2&cpn=abc&cmt=61.500&el=detailpage&st=0&et=61.500"));
+        assert_eq!(report("https://s.youtube.com/a", "a&b", 1.0, true), None);
+    }
+}

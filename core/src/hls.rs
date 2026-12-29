@@ -1,0 +1,127 @@
+//! Apple's player only takes playlists, YouTube hands out plain files with a
+//! table of contents inside. These two functions turn one into the other. The
+//! phone then loads the pieces straight from YouTube's servers, and changes
+//! quality by itself when the connection does.
+//!
+//! The way to do this was learned from Opaline by verback2308 (GPL-3.0).
+
+use crate::player::{Player, Stream};
+use std::fmt::Write;
+
+/// Addresses that start with this are answered inside the app.
+pub const SCHEME: &str = "rusttube";
+
+/// The list of qualities. `tallest` keeps out what is larger than wanted.
+pub fn master(player: &Player, tallest: Option<u64>) -> Option<String> {
+    let sound = player.audio.as_ref()?;
+    let fits = |s: &&Stream| tallest.is_none_or(|t| s.height <= t);
+    let mut videos: Vec<&Stream> = player.video.iter().filter(fits).collect();
+    if videos.is_empty() {
+        videos.extend(player.video.last());
+    }
+    // The player starts with the first one. 720p is sharp enough and quick.
+    if let Some(first) = videos.iter().position(|s| s.height <= 720) {
+        let stream = videos.remove(first);
+        videos.insert(0, stream);
+    }
+    let mut list = format!(
+        "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-INDEPENDENT-SEGMENTS\n\
+         #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"sound\",NAME=\"Sound\",DEFAULT=YES,AUTOSELECT=YES,URI=\"{SCHEME}://stream/{}.m3u8\"\n",
+        sound.itag
+    );
+    for video in &videos {
+        let _ = write!(
+            list,
+            "#EXT-X-STREAM-INF:BANDWIDTH={},CODECS=\"{},{}\",RESOLUTION={}x{},FRAME-RATE={},AUDIO=\"sound\"\n{SCHEME}://stream/{}.m3u8\n",
+            video.bitrate + sound.bitrate,
+            video.codecs,
+            sound.codecs,
+            video.width,
+            video.height,
+            video.fps,
+            video.itag
+        );
+    }
+    (!videos.is_empty()).then_some(list)
+}
+
+struct Piece {
+    size: u64,
+    seconds: f64,
+}
+
+/// The pieces of one stream. `index` holds the bytes of [`Stream::index`].
+pub fn pieces(stream: &Stream, index: &[u8]) -> Option<String> {
+    let (skip, pieces) = contents(index)?;
+    let longest = pieces.iter().map(|p| p.seconds).fold(0.0, f64::max);
+    let mut list = format!(
+        "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:{}\n#EXT-X-PLAYLIST-TYPE:VOD\n\
+         #EXT-X-MAP:URI=\"{}\",BYTERANGE=\"{}@{}\"\n",
+        longest.ceil().max(1.0),
+        stream.url,
+        stream.init.1 - stream.init.0 + 1,
+        stream.init.0
+    );
+    let mut at = stream.index.1 + 1 + skip;
+    for piece in pieces {
+        if stream.size > 0 && at + piece.size > stream.size {
+            return None;
+        }
+        let _ = write!(
+            list,
+            "#EXTINF:{:.3},\n#EXT-X-BYTERANGE:{}@{at}\n{}\n",
+            piece.seconds, piece.size, stream.url
+        );
+        at += piece.size;
+    }
+    list.push_str("#EXT-X-ENDLIST\n");
+    Some(list)
+}
+
+/// Reads the `sidx` box: how far behind it the first piece starts, and the size
+/// and length of every piece.
+fn contents(bytes: &[u8]) -> Option<(u64, Vec<Piece>)> {
+    let mut rest = bytes;
+    while rest.len() >= 8 {
+        let size = u32::from_be_bytes(rest[..4].try_into().ok()?) as usize;
+        if &rest[4..8] == b"sidx" {
+            return sidx(rest.get(8..size.clamp(8, rest.len()))?);
+        }
+        rest = rest.get(size.max(8)..)?;
+    }
+    None
+}
+
+fn sidx(mut body: &[u8]) -> Option<(u64, Vec<Piece>)> {
+    let mut take = |n: usize| -> Option<u64> {
+        let (now, later) = body.split_at_checked(n)?;
+        body = later;
+        Some(now.iter().fold(0, |all, b| all << 8 | u64::from(*b)))
+    };
+    let version = take(4)? >> 24;
+    take(4)?;
+    let scale = take(4)?;
+    let wide = if version == 0 { 4 } else { 8 };
+    take(wide)?;
+    let skip = take(wide)?;
+    take(2)?;
+    let count = take(2)?;
+    if scale == 0 || count == 0 {
+        return None;
+    }
+    let mut pieces = Vec::with_capacity(count as usize);
+    for _ in 0..count {
+        let size = take(4)?;
+        let length = take(4)?;
+        take(4)?;
+        // The top bit says that this points to another table. YouTube has none.
+        if size >> 31 == 1 {
+            return None;
+        }
+        pieces.push(Piece {
+            size,
+            seconds: length as f64 / scale as f64,
+        });
+    }
+    Some((skip, pieces))
+}
