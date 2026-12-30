@@ -41,12 +41,14 @@ jobs:
               if [ -n "$id" ]; then gh api "repos/$GH_REPO/actions/artifacts/$id/zip" > files/RustTube.apk || true; fi
             fi
           fi
-          if [ "$(from)" != "$source" ] || ! "$tools/aapt2" dump badging files/RustTube.apk | grep -q "versionName='$version'"; then
+          # Read whole first: "grep -q" stops early, and that would count as a mistake of aapt2.
+          facts=$("$tools/aapt2" dump badging files/RustTube.apk 2> /dev/null || true)
+          if [ "$(from)" != "$source" ] || [[ "$facts" != *"versionName='$version'"* ]]; then
             echo "::error title=Not ready yet::RustTube $version for Android is not built yet. Nothing was changed. Try again when the build is done."
             exit 1
           fi
           # Phones only take updates that are signed with the same key as before.
-          if "$tools/apksigner" verify --print-certs files/RustTube.apk | grep -q "Android Debug"; then
+          if [[ "$("$tools/apksigner" verify --print-certs files/RustTube.apk)" != *"CN=RustTube"* ]]; then
             echo "::error title=The key is missing::This build is not signed with RustTube's own key (secret ANDROID_KEY). Nothing was changed."
             exit 1
           fi
