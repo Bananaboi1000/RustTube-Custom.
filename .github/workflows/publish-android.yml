@@ -35,7 +35,7 @@ jobs:
           mkdir -p files
           gh release download test-build --pattern RustTube.apk --dir files --clobber || true
           if [ "$(from)" != "$source" ]; then
-            run=$(gh api "repos/$GH_REPO/actions/workflows/build.yml/runs?head_sha=$GITHUB_SHA&event=push" --jq '.workflow_runs[0].id // empty')
+            run=$(gh api "repos/$GH_REPO/actions/workflows/android.yml/runs?head_sha=$GITHUB_SHA&event=push" --jq '.workflow_runs[0].id // empty')
             if [ -n "$run" ]; then
               id=$(gh api "repos/$GH_REPO/actions/runs/$run/artifacts" --jq '[.artifacts[] | select(.name == "RustTube.apk")][0].id // empty')
               if [ -n "$id" ]; then gh api "repos/$GH_REPO/actions/artifacts/$id/zip" > files/RustTube.apk || true; fi
