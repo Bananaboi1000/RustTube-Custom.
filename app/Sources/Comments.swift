@@ -83,7 +83,7 @@ final class CommentsModel {
         defer { isSending = false }
         do {
             try await YouTube.shared.comment(on: video, text, key: Account.shared.key())
-            let mine = Comment(id: UUID().uuidString, author: "You", channel: nil, avatar: nil, text: text, age: "Just now", likes: nil, replies: nil, more: nil, pinned: false, creator: false, verified: false)
+            let mine = Comment(id: UUID().uuidString, author: said("You"), channel: nil, avatar: nil, text: text, age: said("Just now"), likes: nil, replies: nil, more: nil, pinned: false, creator: false, verified: false)
             withAnimation(Motion.spatial) { items.insert(mine, at: 0) }
             return true
         } catch {
@@ -98,6 +98,7 @@ struct CommentsCard: View {
     var video: String
     var token: String
     @State private var isOpen = false
+    @Environment(\.roomBelow) private var room
     @Environment(\.palette) private var palette
 
     var body: some View {
@@ -113,19 +114,19 @@ struct CommentsCard: View {
             .paper(palette[.surfaceContainer], in: RoundedRectangle(cornerRadius: 20, style: .continuous), presses: true)
         }
         .buttonStyle(Soft(scale: 0.985))
-        .commentsSheet($isOpen, video: video, token: token)
+        .commentsSheet($isOpen, video: video, token: token, room: room)
+        // The video can be made small while they are open.
+        .onChange(of: PlayerModel.shared.isOpen) { _, isBig in if !isBig { isOpen = false } }
     }
 }
 
 extension View {
-    func commentsSheet(_ isOpen: Binding<Bool>, video: String, token: String?) -> some View {
+    func commentsSheet(_ isOpen: Binding<Bool>, video: String, token: String?, room: CGFloat = 0) -> some View {
         sheet(isPresented: isOpen) {
             if let token {
                 CommentsSheet(video: video, token: token)
                     .themed()
-                    .presentationDetents([.fraction(0.66), .large])
-                    .presentationDragIndicator(.visible)
-                    .presentationCornerRadius(32)
+                    .belowVideo(room)
             }
         }
     }
@@ -174,7 +175,7 @@ private struct CommentsSheet: View {
 
     private var head: some View {
         HStack(spacing: 8) {
-            Text(model.count ?? "Comments").font(.title1).foregroundStyle(palette[.onSurface]).accessibilityAddTraits(.isHeader)
+            Text(model.count ?? said("Comments")).font(.title1).foregroundStyle(palette[.onSurface]).accessibilityAddTraits(.isHeader)
             Spacer()
             ForEach(model.sorts, id: \.name) { way in Chip(words: way.name, isOn: way.chosen) { if !way.chosen { model.sort(way) } } }
         }
@@ -199,12 +200,12 @@ private struct CommentsSheet: View {
                 }
             }
         } else if comment.more != nil {
-            link(comment.replies.map { $0 == "1" ? "1 reply" : "\($0) replies" } ?? "Replies") { model.moreReplies(to: comment) }
+            link(comment.replies.map { $0 == "1" ? said("1 reply") : String(localized: "\($0) replies") } ?? "Replies") { model.moreReplies(to: comment) }
         }
     }
 
     private func link(_ words: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) { Text(words).font(.label).foregroundStyle(palette[.primary]).frame(minHeight: 32) }.buttonStyle(Soft())
+        Button(action: action) { Text(said(words)).font(.label).foregroundStyle(palette[.primary]).frame(minHeight: 32) }.buttonStyle(Soft())
     }
 
     /// The channel of whoever wrote it.
@@ -220,7 +221,7 @@ private struct CommentsSheet: View {
         VStack(alignment: .leading, spacing: 8) {
             if let problem = model.sendingProblem {
                 HStack {
-                    Text(problem).font(.small).foregroundStyle(palette[.onSurfaceVariant])
+                    Text(said(problem)).font(.small).foregroundStyle(palette[.onSurfaceVariant])
                     Spacer()
                     link("Copy, open YouTube") {
                         UIPasteboard.general.string = text

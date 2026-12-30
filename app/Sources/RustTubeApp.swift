@@ -9,7 +9,13 @@ struct RustTubeApp: App {
     @UIApplicationDelegateAdaptor private var delegate: AppDelegate
 
     var body: some Scene {
-        WindowGroup { Main().modifier(Themed(isWindow: true)) }
+        WindowGroup {
+            #if DEBUG
+            Main().modifier(Themed(isWindow: true)).modifier(Turned())
+            #else
+            Main().modifier(Themed(isWindow: true))
+            #endif
+        }
     }
 }
 
@@ -29,7 +35,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 
     /// Only a video turns with the phone, lists stay upright.
     func application(_ app: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
-        if UIDevice.current.userInterfaceIdiom == .pad { return .all }
+        // An unfolded iPhone has room for everything in every direction.
+        let size = window?.bounds.size ?? .zero
+        if UIDevice.current.userInterfaceIdiom == .pad || min(size.width, size.height) >= 560 { return .all }
         return PlayerModel.shared.isOpen ? [.portrait, .landscape] : .portrait
     }
 }
@@ -150,6 +158,7 @@ private struct TabPage: View {
                 }
             }
         }
+        .environment(\.tab, tab)
         .opacity(isOpen ? 1 : 0)
         .scaleEffect(isOpen || Motion.isOff ? 1 : 0.97)
         .animation(isOpen ? Motion.spatial : Motion.effect, value: isOpen)
@@ -176,6 +185,7 @@ private struct TabPage: View {
         case .playlist(let item): PlaylistScreen(item: item)
         case .history: MineScreen(page: "history", title: "History")
         case .channels: MineScreen(page: "channels", title: "Subscribed channels")
+        case .playlists: MineScreen(page: "playlists", title: "Playlists")
         case .watching: WatchingPage()
         case .lists: ListsPage()
         case .habits: HabitsPage()
@@ -183,7 +193,6 @@ private struct TabPage: View {
         case .privacy: PrivacyPage()
         case .about: AboutPage()
         case .updates: UpdatesPage()
-        case .extra: ExtraPage()
         case .shorts: ShortsScreen(tab: tab, isPushed: true)
         }
     }
@@ -258,7 +267,7 @@ private struct Dock: View {
                 .scaleEffect(1 + 0.4 * lift, anchor: .bottom)
                 .offset(y: -8 * lift)
             if isOn {
-                Text(tab.name)
+                Text(said(tab.name))
                     .font(.google(11, .bold, like: .caption))
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
@@ -268,7 +277,7 @@ private struct Dock: View {
         }
         .foregroundStyle(isOn ? palette[.onSecondaryContainer] : palette[.onSurfaceVariant])
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(tab.name)
+        .accessibilityLabel(said(tab.name))
         .accessibilityAddTraits(router.tab == tab ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction { router.open(tab) }
     }

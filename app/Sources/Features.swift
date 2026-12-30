@@ -68,7 +68,7 @@ final class Features {
 
     func reveal(_ item: Item) { revealed.insert(item.id) }
 
-    func title(of item: Item) -> String { isSecret(item) ? "Title hidden, no spoilers" : item.title }
+    func title(of item: Item) -> String { isSecret(item) ? said("Title hidden, no spoilers") : item.title }
 
     // MARK: Folders
 
@@ -135,14 +135,6 @@ final class Features {
 
     private static func save(_ value: some Encodable, _ key: String) {
         UserDefaults.standard.set(try? JSONEncoder().encode(value), forKey: key)
-    }
-}
-
-extension Channel {
-    /// Some lists leave the id out, and then the name has to do.
-    func isSame(as other: Channel) -> Bool {
-        if let id, let theirs = other.id { return id == theirs }
-        return name == other.name
     }
 }
 
@@ -246,7 +238,7 @@ struct HabitsPage: View {
                 Rows(title: nil) {
                     ForEach(features.habits.reversed()) { habit in
                         HStack {
-                            Explained(name: habit.channel.name, words: words(habit))
+                            Explained(name: habit.channel.name, isOwn: false, words: words(habit))
                             Spacer()
                             Button { withAnimation(Motion.spatial) { features.habits.removeAll { $0.id == habit.id } } } label: { Image(systemName: "xmark") }
                                 .buttonStyle(MaterialButton(look: .plain, height: 36, icon: true))
@@ -262,8 +254,8 @@ struct HabitsPage: View {
 
     private func words(_ habit: Features.Habit) -> String {
         var all: [String] = []
-        if let speed = habit.speed { all.append(speed == 1 ? "Normal speed" : "\(speed.formatted())×") }
-        if let captions = habit.captions { all.append(captions.isEmpty ? "No captions" : "Captions: \(languageName(captions))") }
+        if let speed = habit.speed { all.append(speed == 1 ? said("Normal speed") : "\(speed.formatted())×") }
+        if let captions = habit.captions { all.append(captions.isEmpty ? said("No captions") : String(localized: "Captions: \(languageName(captions))")) }
         return all.joined(separator: " · ")
     }
 }

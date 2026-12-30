@@ -110,6 +110,7 @@ struct MaterialButton: ButtonStyle {
 }
 
 struct Chip: View {
+    /// Shown as they are: they can be the name of a folder or a chapter.
     var words: String
     var isOn: Bool
     var action: () -> Void
@@ -287,7 +288,7 @@ struct Waiting: View {
         VStack(spacing: 20) {
             if let problem {
                 Image("Crab").resizable().scaledToFit().frame(width: 96).accessibilityHidden(true)
-                Text(problem)
+                Text(said(problem))
                     .font(.words)
                     .foregroundStyle(palette[.onSurfaceVariant])
                     .multilineTextAlignment(.center)
@@ -414,6 +415,26 @@ struct WavyBar: View {
 // MARK: Rows
 
 /// Rows that belong together: round outside, nearly square where they meet.
+extension View {
+    /// For a sheet about the video: it stays below it, so that both can be used at once.
+    func belowVideo(_ room: CGFloat) -> some View { modifier(BelowVideo(room: room)) }
+}
+
+private struct BelowVideo: ViewModifier {
+    var room: CGFloat
+
+    func body(content: Content) -> some View {
+        let place: PresentationDetent = room > 240 ? .height(room) : .fraction(0.66)
+        content
+            .presentationDetents([place, .large])
+            // Scrolling would pull the sheet over the video first. Its upper edge still can.
+            .presentationContentInteraction(.scrolls)
+            .presentationBackgroundInteraction(room > 240 ? .enabled(upThrough: place) : .automatic)
+            .presentationDragIndicator(.visible)
+            .presentationCornerRadius(32)
+    }
+}
+
 struct Rows<Content: View>: View {
     var title: String?
     @ViewBuilder var content: Content
@@ -423,7 +444,7 @@ struct Rows<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let title {
-                Text(title).font(.label).foregroundStyle(palette[.primary]).padding(.leading, 16)
+                Text(said(title)).font(.label).foregroundStyle(palette[.primary]).padding(.leading, 16)
             }
             // One sheet of glass for all of them: single ones would cost speed, and glass
             // next to glass looks broken.

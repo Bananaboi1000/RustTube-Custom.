@@ -120,6 +120,7 @@ final class Account {
         Keychain.delete()
         HomeStore.forgetSaved()
         Places.shared.forgetAccount()
+        Subscribed.shared.clear()
         Task { await Pictures.shared.forget() }
         round += 1
         withAnimation(Motion.spatial) { state = .signedOut }
@@ -138,6 +139,14 @@ final class Account {
         defer { if refreshing == task { refreshing = nil } }
         return try await task.value
     }
+
+    #if DEBUG
+    /// For pictures of the pages that need an account. YouTube is never asked with it.
+    func showDemo() {
+        state = .signedIn
+        round += 1
+    }
+    #endif
 
     /// YouTube refused a key that should still work, so another one is needed.
     func key(insteadOf old: String) async throws -> String {

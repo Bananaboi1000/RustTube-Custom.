@@ -12,7 +12,8 @@ final class ListModel {
     @ObservationIgnored private var loading: Task<Void, Never>?
     /// The next part didn't come. It is only asked for again when someone wants it.
     private(set) var hasStopped = false
-    @ObservationIgnored private var isLoadingMore = false
+    /// The part that is on its way. Another list has another one, so it never waits for this.
+    @ObservationIgnored private var coming: String?
 
     /// `keeps` leaves what is there until the new list has come.
     func load(keeps: Bool = false, _ work: @escaping () async throws -> Feed) {
@@ -40,6 +41,37 @@ final class ListModel {
 
     func wait() async { await loading?.value }
 
+    /// The list came with the account, and so does the rest of it.
+    @ObservationIgnored private var isMine = false
+
+    /// Asked for without the account first. A private one is only there with it.
+    func load(playlist id: String) {
+        isMine = false
+        load {
+            let isPrivate = Item.isPrivate(id)
+            if !isPrivate {
+                do {
+                    let feed = try await YouTube.shared.playlist(id)
+                    if !feed.isEmpty { return feed }
+                } catch Problem.offline {
+                    throw Problem.offline
+                } catch Problem.refused(let status) where status == 429 || status >= 500 {
+                    // YouTube has trouble. That says nothing about the playlist.
+                    throw Problem.refused(status)
+                } catch {}
+            }
+            guard Account.shared.isSignedIn else {
+                if isPrivate { throw Problem.signedOut }
+                return try await YouTube.shared.playlist(id)
+            }
+            try Task.checkCancellation()
+            self.isMine = true
+            return try await YouTube.shared.ownPlaylist(id, key: Account.shared.key())
+        }
+    }
+
+    func morePlaylist() { more(kind: isMine ? "minemore" : "browsemore", account: isMine) }
+
     /// Empty again, and whatever is on its way is not wanted anymore.
     func clear() {
         loading?.cancel()
@@ -47,11 +79,11 @@ final class ListModel {
     }
 
     func more(kind: String, account: Bool = false, change: @escaping (Feed) -> Feed = { $0 }) {
-        guard let token = feed.more, !isLoadingMore else { return }
-        isLoadingMore = true
+        guard let token = feed.more, coming != token else { return }
+        coming = token
         hasStopped = false
         Task {
-            defer { isLoadingMore = false }
+            defer { if coming == token { coming = nil } }
             let key = account ? try? await Account.shared.key() : nil
             let next = try? await YouTube.shared.more(token, kind: kind, key: key)
             guard feed.more == token else { return }
@@ -106,7 +138,7 @@ final class HomeStore {
         if topic == nil, !hasOwn { topic = Self.topics[0] }
         let topic = topic
         list.load(keeps: keeps) {
-            if let topic { return try await YouTube.shared.search(topic) }
+            if let topic { return try await YouTube.shared.search(said(topic)) }
             let feed = Account.shared.isSignedIn
                 ? try await YouTube.shared.mine("home", key: Account.shared.key())
                 : try await YouTube.shared.basedOn(Watched.all)
@@ -116,4 +148,101 @@ final class HomeStore {
     }
 
     func more() { list.more(kind: topic == nil ? "minemore" : "searchmore", account: topic == nil) }
+}
+
+// MARK: The account's channels and playlists
+
+/// The channels someone subscribed to, with their pictures.
+@MainActor @Observable
+final class Subscribed {
+    static let shared = Subscribed()
+
+    private(set) var channels: [Channel] = []
+    private(set) var isLoading = false
+    @ObservationIgnored private var asked = Date.distantPast
+    /// The account it was asked for, see `Account.round`.
+    @ObservationIgnored private var round = -1
+
+    func load(again: Bool = false) {
+        let account = Account.shared
+        guard account.isSignedIn else { return clear() }
+        guard again || round != account.round || -asked.timeIntervalSinceNow > 1800 else { return }
+        if round != account.round { channels = [] }
+        (round, asked) = (account.round, Date())
+        let mine = round
+        isLoading = true
+        Task {
+            defer { if mine == round { isLoading = false } }
+            do {
+                var feed = try await YouTube.shared.mine("channels", key: account.key())
+                // The first ones can be shown while the others come.
+                if mine == round, channels.isEmpty { take(feed) }
+                // The rest comes in parts. Nobody needs more than a few hundred in a row.
+                for _ in 0..<6 {
+                    guard let more = feed.more, let next = try? await YouTube.shared.more(more, kind: "minemore", key: account.key()) else { break }
+                    feed.add(next)
+                    if feed.more == more { break }
+                }
+                if mine == round, account.isSignedIn { take(feed) }
+            } catch {
+                // Asked again the next time.
+                if mine == round { asked = .distantPast }
+            }
+        }
+    }
+
+    private func take(_ feed: Feed) {
+        let new = feed.blocks.flatMap(\.items).filter { $0.kind == .channel }.compactMap(\.channel)
+        if !new.isEmpty, new != channels { withAnimation(Motion.effect) { channels = new } }
+    }
+
+    /// Someone subscribed to a channel or left it. YouTube's own list takes a while to know.
+    func changed(_ channel: Channel, isSubscribed: Bool) {
+        guard round == Account.shared.round else { return }
+        withAnimation(Motion.effect) {
+            channels.removeAll { $0.isSame(as: channel) }
+            if isSubscribed { channels.insert(channel, at: 0) }
+        }
+    }
+
+    func clear() { (channels, asked, round, isLoading) = ([], .distantPast, -1, false) }
+
+    #if DEBUG
+    /// Channels anyone can see, as if someone was subscribed to them.
+    func showDemo() {
+        Account.shared.showDemo()
+        (round, asked) = (Account.shared.round, Date())
+        Task {
+            for name in ["TED", "NASA", "Kurzgesagt", "Veritasium", "Numberphile", "Tom Scott", "SmarterEveryDay"] {
+                let found = try? await YouTube.shared.search(name + " channel").blocks.flatMap(\.items).first { $0.kind == .channel }?.channel
+                if let found, !channels.contains(found) { withAnimation(Motion.effect) { channels.append(found) } }
+            }
+        }
+    }
+    #endif
+
+    /// Lists for televisions leave the picture out, and then it is known from here.
+    func picture(of channel: Channel?) -> String? {
+        guard let channel, !channels.isEmpty else { return nil }
+        return channels.first { one in
+            if let id = channel.id, let theirs = one.id { return id == theirs }
+            return one.name == channel.name
+        }?.avatar
+    }
+}
+
+extension Item {
+    /// Every account has these two, and nobody else can see them.
+    static let watchLater = Item(kind: .playlist, id: "WL", title: String(localized: "Watch later"), live: false)
+    static let liked = Item(kind: .playlist, id: "LL", title: String(localized: "Liked videos"), live: false)
+
+    static func isPrivate(_ id: String) -> Bool { id == "WL" || id == "LL" }
+}
+
+/// How fast a video can play. Twice is the most: beyond that Apple's player shows three
+/// pictures a second of streams like YouTube's (measured, also with `canPlayFastForward` off).
+enum Speeds {
+    static let all: [Float] = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]
+
+    static func name(_ speed: Float) -> String { speed == 1 ? String(localized: "Normal") : "\(speed.formatted())×" }
 }

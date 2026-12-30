@@ -27,7 +27,6 @@ jobs:
       - uses: actions/checkout@v5
       - run: |
           set -euo pipefail
-          # The first one is the iPhone app, the Apple TV app has its own
           version=$(awk '/MARKETING_VERSION:/ {print $2; exit}' project.yml)
           about() { python3 -c 'import plistlib, sys, zipfile; print(plistlib.loads(zipfile.ZipFile(sys.argv[1]).read("Payload/RustTube.app/Info.plist"))[sys.argv[2]])' files/RustTube.ipa "$1" 2> /dev/null || true; }
           # Only a build of exactly these files counts. A pull request that was merged unchanged

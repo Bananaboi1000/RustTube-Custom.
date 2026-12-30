@@ -34,6 +34,7 @@ picture shorts 12 -mode dark -shortsTab YES -tab shorts
 picture you 4 -mode dark -tab you
 picture look 5 -mode dark -tab you -page look -color violet
 picture watching 4 -mode dark -tab you -page watching
+picture sponsor 4 -mode dark -tab you -page watching -sponsorBlock YES
 picture about 4 -mode dark -tab you -page about
 picture lists 4 -mode dark -tab you -page lists
 picture updates 4 -mode dark -tab you -page updates
@@ -45,6 +46,32 @@ picture glass-small 10 -mode light -style glass -demo YES -small YES
 picture player 12 -mode dark -demo YES
 picture player-light 10 -mode light -color red -demo YES
 picture small-player 10 -mode dark -demo YES -small YES
+picture channels 15 -mode dark -tab subscriptions -account YES
+picture you-account 5 -mode dark -tab you -account YES
+picture black 6 -mode dark -black YES
+picture french 6 -mode dark -tab you -page watching -AppleLanguages "(fr)"
+picture chinese 6 -mode light -tab you -AppleLanguages "(zh-Hans)"
+
+xcrun simctl shutdown "$phone" || true
+
+# An iPad for what a large screen shows
+phone=$(xcrun simctl list devices available -j | python3 -c '
+import json, sys
+pads = [d for r, all in json.load(sys.stdin)["devices"].items() if "iOS" in r for d in all if "iPad" in d["name"]]
+best = [d for d in pads if "11-inch" in d["name"]] or pads
+print(best[-1]["udid"] if best else "")')
+if [ -n "$phone" ]; then
+  xcrun simctl boot "$phone" || true
+  xcrun simctl bootstatus "$phone" -b > /dev/null
+  xcrun simctl install "$phone" "$app"
+  picture pad-home 25 -mode dark
+  picture pad-channels 14 -mode dark -tab subscriptions -account YES
+  picture pad-player 10 -mode dark -demo YES
+  picture pad-turned 8 -mode dark -landscape YES
+  picture pad-player-turned 10 -mode dark -demo YES -landscape YES
+  picture pad-player-full 10 -mode dark -demo YES -landscape YES -full YES
+  picture pad-look 5 -mode light -tab you -page look
+fi
 
 # A crash leaves a report behind
 reports=$(find ~/Library/Logs/DiagnosticReports -name 'RustTube*' 2> /dev/null || true)

@@ -33,6 +33,9 @@ pub struct Settings {
     pub color: Color,
     pub custom: String,
     pub video: String,
+    /// The dark side is black, for screens that turn black pixels off.
+    #[serde(default)]
+    pub black: bool,
 }
 
 impl Default for Settings {
@@ -41,6 +44,7 @@ impl Default for Settings {
             color: Color::Blue,
             custom: "#00897b".into(),
             video: "#4285f4".into(),
+            black: false,
         }
     }
 }
@@ -83,6 +87,26 @@ pub const CHOICES: [(Color, &str); 8] = [
 pub type Palette = Vec<(&'static str, Rgb)>;
 
 pub fn palette(settings: &Settings, color: Color, dark: bool) -> Palette {
+    let mut palette = grey(settings, color, dark);
+    if dark && settings.black {
+        for (name, color) in &mut palette {
+            // What lies higher stays a bit lighter, or nobody would see where a card ends.
+            let part = match *name {
+                "surface" => 0.0,
+                "surface-low" => 0.35,
+                "surface-container" => 0.5,
+                "surface-high" => 0.65,
+                "surface-highest" => 0.8,
+                _ => continue,
+            };
+            let less = |v: u8| (f64::from(v) * part).round() as u8;
+            *color = Rgb::new(less(color.red), less(color.green), less(color.blue));
+        }
+    }
+    palette
+}
+
+fn grey(settings: &Settings, color: Color, dark: bool) -> Palette {
     let seed = match color {
         Color::Mocha => return mocha(dark),
         Color::Blue => 0x42_85f4,
@@ -196,10 +220,14 @@ mod tests {
 
     #[test]
     fn text_is_readable_in_every_colour() {
-        let settings = Settings::default();
         for (color, name) in CHOICES {
-            for dark in [false, true] {
+            for (dark, black) in [(false, false), (true, false), (true, true)] {
+                let settings = Settings {
+                    black,
+                    ..Settings::default()
+                };
                 let p = palette(&settings, color, dark);
+                assert_eq!(get(&p, "surface") == Rgb::new(0, 0, 0), black, "{name}");
                 for (text, behind) in [
                     ("on-surface", "surface"),
                     ("on-surface", "surface-highest"),

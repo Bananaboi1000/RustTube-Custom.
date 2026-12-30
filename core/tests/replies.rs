@@ -164,6 +164,9 @@ fn the_pages_of_an_account_become_one_list() {
         tile("bbbbbbbbbbb", "VIDEO"),
         tile("ccccccccccc", "VIDEO"),
         tile("ddddddddddd", "VIDEO"),
+        tile("eeeeeeeeeee", "VIDEO"),
+        tile("fffffffffff", "VIDEO"),
+        tile("ggggggggggg", "VIDEO"),
     ]);
     let feed = flat(list(&json!({ "contents": { "sectionListRenderer": {
         "contents": [first, second],
@@ -173,8 +176,11 @@ fn the_pages_of_an_account_become_one_list() {
         "aaaaaaaaaaa",
         "bbbbbbbbbbb",
         "ccccccccccc",
-        "sssssssssss",
         "ddddddddddd",
+        "eeeeeeeeeee",
+        "fffffffffff",
+        "sssssssssss",
+        "ggggggggggg",
     ];
     assert_eq!(ids(&feed), order);
     assert_eq!(feed.blocks[1].layout, Layout::Shelf);

@@ -21,10 +21,32 @@ enum Trying {
         case "about": Router.shared.show(.about)
         case "updates": Router.shared.show(.updates)
         case "lists": Router.shared.show(.lists)
-        case "extra": Router.shared.show(.extra)
         default: break
         }
+        if wish.bool(forKey: "account") { Subscribed.shared.showDemo() }
         if wish.bool(forKey: "demo") { PlayerModel.shared.openDemo(small: wish.bool(forKey: "small")) }
+        if wish.bool(forKey: "full") {
+            // The player has to be there first.
+            Task {
+                try? await Task.sleep(for: .seconds(3))
+                Turning.fill(true)
+            }
+        }
+    }
+}
+
+/// `-landscape YES`: the app as wide as a turned screen, made small. A script can't turn a
+/// simulator.
+struct Turned: ViewModifier {
+    func body(content: Content) -> some View {
+        if UserDefaults.standard.bool(forKey: "landscape") {
+            GeometryReader { area in
+                let (width, height) = (area.size.width, area.size.height)
+                content.frame(width: height, height: width).scaleEffect(width / height, anchor: .topLeading)
+            }
+        } else {
+            content
+        }
     }
 }
 

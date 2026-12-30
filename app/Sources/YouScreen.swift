@@ -5,7 +5,6 @@ import SwiftUI
 
 struct YouScreen: View {
     @State private var account = Account.shared
-    @State private var door = Door.shared
     @Environment(\.palette) private var palette
     @Environment(\.bottomRoom) private var bottomRoom
 
@@ -17,20 +16,22 @@ struct YouScreen: View {
                     Rows(title: "YouTube account") {
                         row("History", "clock.arrow.circlepath", .history)
                         row("Subscribed channels", "person.2", .channels)
+                        row("Playlists", "list.bullet.rectangle", .playlists)
+                        row(Item.watchLater.title, "clock", .playlist(.watchLater))
+                        row(Item.liked.title, "hand.thumbsup", .playlist(.liked))
                     }
                 } else {
                     SignInCard()
                 }
                 Rows(title: "Videos") {
-                    row("Watching", "play.rectangle", .watching, "PiP, captions, language, quality")
+                    row("Watching", "play.rectangle", .watching, "PiP, SponsorBlock, captions, quality")
                     row("Lists and Shorts", "rectangle.stack", .lists, "Time mix, folders, hidden words, no spoilers")
-                    if let name = door.name { row(name, "puzzlepiece.extension", .extra, "SponsorBlock") }
                 }
                 Rows(title: "App") {
-                    row("Look", "paintpalette", .look, "Theme, color, dock, animation")
+                    row("Look", "paintpalette", .look, "Theme, color, icon, dock, animation")
                     row("Privacy", "hand.raised", .privacy, "History, and who gets to know what")
-                    row("Updates", "arrow.down.circle", .updates, "Version \(Updates.mine)")
-                    row("About RustTube", "info.circle", .about, "Code, tweak, thanks")
+                    row("Updates", "arrow.down.circle", .updates, String(localized: "Version \(Updates.mine)"))
+                    row("About RustTube", "info.circle", .about, "Code and thanks")
                 }
                 if account.isSignedIn {
                     Button("Sign out") { account.signOut() }.buttonStyle(MaterialButton())
@@ -47,7 +48,7 @@ struct YouScreen: View {
         Button { Router.shared.show(place) } label: {
             HStack(spacing: 16) {
                 Image(systemName: icon).font(.system(size: 19)).foregroundStyle(palette[.primary]).frame(width: 28)
-                if let words { Explained(name: name, words: words) } else { Text(name).font(.title2).foregroundStyle(palette[.onSurface]) }
+                if let words { Explained(name: name, words: words) } else { Text(said(name)).font(.title2).foregroundStyle(palette[.onSurface]) }
                 Spacer()
                 Image(systemName: "chevron.right").font(.system(size: 13, weight: .bold)).foregroundStyle(palette[.outline])
             }
@@ -150,7 +151,7 @@ struct Page<Content: View>: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                Text(title).font(.headline1).foregroundStyle(palette[.onSurface]).accessibilityAddTraits(.isHeader)
+                Text(said(title)).font(.headline1).foregroundStyle(palette[.onSurface]).accessibilityAddTraits(.isHeader)
                 content
             }
             .padding(16)
@@ -163,15 +164,74 @@ struct Page<Content: View>: View {
 
 struct Explained: View {
     var name: String
+    /// The app's own words. The name of a channel must stay as it is.
+    var isOwn = true
     var words: String
     @Environment(\.palette) private var palette
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(name).font(.title2).foregroundStyle(palette[.onSurface])
-            Text(words).font(.small).foregroundStyle(palette[.onSurfaceVariant])
+            Text(isOwn ? said(name) : name).font(.title2).foregroundStyle(palette[.onSurface])
+            Text(said(words)).font(.small).foregroundStyle(palette[.onSurfaceVariant])
         }
         .multilineTextAlignment(.leading)
+    }
+}
+
+/// The crab in other clothes.
+private struct IconChoice: View {
+    /// The name of the icon in the app, and what people read. Nothing is the usual one.
+    private static let all: [(id: String?, name: String)] = [
+        (nil, "Crab"), ("Night", "Night"), ("Ocean", "Ocean"), ("Coral", "Coral"), ("Mono", "Black and white"), ("Play", "Play button"),
+    ]
+
+    @State private var chosen = UIApplication.shared.alternateIconName
+    @State private var hasFailed = false
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        VStack(spacing: 14) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .top), count: 3), spacing: 16) {
+                ForEach(Self.all, id: \.name) { icon in
+                    let isOn = icon.id == chosen
+                    Button { choose(icon.id) } label: {
+                        VStack(spacing: 8) {
+                            Image("Icon-\(icon.id ?? "Crab")")
+                                .resizable()
+                                .frame(width: 64, height: 64)
+                                .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+                                .padding(4)
+                                .overlay { RoundedRectangle(cornerRadius: 19, style: .continuous).strokeBorder(palette[.primary], lineWidth: 3).opacity(isOn ? 1 : 0) }
+                            Text(said(icon.name))
+                                .font(.google(12, isOn ? .semibold : .regular, like: .caption))
+                                .foregroundStyle(palette[.onSurface])
+                                .multilineTextAlignment(.center)
+                        }
+                    }
+                    .buttonStyle(Soft(scale: 0.92))
+                    .accessibilityAddTraits(isOn ? .isSelected : [])
+                }
+            }
+            if hasFailed {
+                Text("iOS didn't change the icon. Some tools for signing take the other icons out.")
+                    .font(.small)
+                    .foregroundStyle(palette[.onSurfaceVariant])
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func choose(_ name: String?) {
+        guard name != chosen else { return }
+        Task {
+            do {
+                try await UIApplication.shared.setAlternateIconName(name)
+                hasFailed = false
+            } catch {
+                hasFailed = true
+            }
+            withAnimation(Motion.spatialFast) { chosen = UIApplication.shared.alternateIconName }
+        }
     }
 }
 
@@ -214,7 +274,15 @@ struct LookPage: View {
             }
             Rows(title: "Light or dark") {
                 segments([(.system, "Like iPhone"), (.light, "Light"), (.dark, "Dark")], $theme.mode)
+                if theme.mode != .light {
+                    Toggle(isOn: $theme.isBlack.animation(Motion.effect)) {
+                        Explained(name: "Black", words: "Real black instead of dark grey. Saves battery on screens that turn black pixels off.")
+                    }
+                    .toggleStyle(MaterialSwitch())
+                    .row(palette)
+                }
             }
+            if UIApplication.shared.supportsAlternateIcons { Rows(title: "App icon") { IconChoice().row(palette) } }
             Rows(title: "Dock") {
                 Toggle(isOn: $router.hidesDock) { Explained(name: "Hide it while scrolling", words: "It goes away on the way down and comes back on the way up.") }
                     .toggleStyle(MaterialSwitch())
@@ -250,7 +318,7 @@ struct LookPage: View {
                 }
                 .frame(width: 60, height: 60)
                 .clipShape(RoundedRectangle(cornerRadius: isOn ? 20 : 30, style: .continuous))
-                Text(choice.name)
+                Text(said(choice.name))
                     .font(.google(12, isOn ? .semibold : .regular, like: .caption))
                     .foregroundStyle(palette[.onSurface])
                     .multilineTextAlignment(.center)
@@ -285,7 +353,7 @@ struct LookPage: View {
             ForEach(all, id: \.0) { value, name in
                 let isOn = choice.wrappedValue == value
                 Button { withAnimation(Motion.spatial) { choice.wrappedValue = value } } label: {
-                    Text(name)
+                    Text(said(name))
                         .font(.label)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
@@ -340,9 +408,7 @@ struct PrivacyPage: View {
             }
             Rows(title: "Someone else who is asked") {
                 fact("Return YouTube Dislike", "Counts the dislikes. It gets the id of each video you open, but not your name. You can turn it off under Watching.")
-                if Door.shared.name != nil {
-                    fact("SponsorBlock", "Belongs to the tweak you added. It gets four letters of a scrambled video id, so it can't tell what you watch, and sees your internet address. You can turn it off in the tweak's settings.")
-                }
+                fact("SponsorBlock", "Only when you turn it on under Watching. It gets four letters of a scrambled video id, so it can't tell what you watch, and sees your internet address.")
                 fact("GitHub", "Is asked once a day whether there is a new version. It sees your internet address, as every website does. You can turn it off under Updates.")
             }
             Rows(title: "Good to know") {
@@ -368,15 +434,11 @@ struct AboutPage: View {
             }
             Rows(title: "On GitHub") {
                 link("RustTube", "This app. Open source, GPL-3.0", "https://github.com/TrapNewz/RustTube-iOS")
-                link("RustTube Extra", "The tweak for RustTube and YouTube's own app: SponsorBlock and more", "https://github.com/TrapNewz/RustTube-Extra")
-            }
-            Rows(title: "Add the tweak to RustTube or YouTube") {
-                link("1. Get the tweak", "Download RustTubeExtra.deb from GitHub.", "https://github.com/TrapNewz/RustTube-Extra/releases")
-                Explained(name: "2. Open Feather", words: "Start signing RustTube, or your own YouTube IPA without other tweaks.").row(palette)
-                Explained(name: "3. Add the file", words: "Choose Tweaks, add RustTubeExtra.deb, then sign and install. In RustTube it shows up under You.").row(palette)
+                link("RustTube Extra", "A tweak for YouTube's own app. RustTube doesn't need it.", "https://github.com/TrapNewz/RustTube-Extra")
             }
             Rows(title: "Thanks to") {
                 link("Opaline by verback2308", "Showed how to play videos and sign in. GPL-3.0", "https://github.com/verback2308/Opaline")
+                link("SponsorBlock", "Its community marks the parts to skip. CC BY-NC-SA 4.0", "https://sponsor.ajay.app")
                 link("YTKACE", "Showed how to reach YouTube's streams. MIT", "https://github.com/itzzace/ytkace")
                 link("Google Sans Flex", "The font. SIL Open Font License", "https://fonts.google.com/specimen/Google+Sans+Flex")
             }

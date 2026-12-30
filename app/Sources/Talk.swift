@@ -38,6 +38,7 @@ struct Translating: ViewModifier {
 /// Opens the search inside the video.
 struct TalkCard: View {
     @State private var isOpen = false
+    @Environment(\.roomBelow) private var room
     @Environment(\.palette) private var palette
 
     var body: some View {
@@ -56,10 +57,10 @@ struct TalkCard: View {
         .sheet(isPresented: $isOpen) {
             TalkSheet()
                 .themed()
-                .presentationDetents([.fraction(0.66), .large])
-                .presentationDragIndicator(.visible)
-                .presentationCornerRadius(32)
+                .belowVideo(room)
         }
+        // The video can be made small while it is open.
+        .onChange(of: PlayerModel.shared.isOpen) { _, isBig in if !isBig { isOpen = false } }
     }
 }
 
@@ -86,7 +87,7 @@ private struct TalkSheet: View {
                     Button { wanted = "" } label: { Image(systemName: "xmark").font(.system(size: 14, weight: .bold)).frame(width: 36, height: 36) }
                         .foregroundStyle(palette[.onSurfaceVariant])
                         .buttonStyle(Soft(scale: 0.8))
-                        .accessibilityLabel("Clear")
+                        .accessibilityLabel("Empty the search")
                 }
             }
             .padding(.leading, 18)
@@ -215,7 +216,7 @@ struct RecapCard: View {
             let recap = await Recap.write(lines, until: place, title: item.title)
             withAnimation(Motion.spatial) {
                 guard model.item?.id == item.id else { return isWriting = false }
-                model.recap = recap ?? "That didn't work for this video. It may have no captions, or your iPhone's model is busy."
+                model.recap = recap ?? said("That didn't work for this video. It may have no captions, or your iPhone's model is busy.")
                 isWriting = false
             }
         }

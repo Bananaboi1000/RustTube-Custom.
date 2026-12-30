@@ -2,6 +2,21 @@
 
 The button "Publish" on GitHub shows the part of the current version.
 
+## 0.3.4
+
+- SponsorBlock is built in: turn it on under You > Watching. RustTube no longer needs the tweak
+- Your channels with their pictures above the subscriptions: tap one to see only its videos
+- Playlists, "Watch later" and liked videos under You
+- Read the comments and watch at the same time: they stay below the video
+- Tap the tab you are on to go back to the top
+- Subscribers and number of videos on channel pages
+- A black theme, and five other app icons
+- Choose how fast a video plays while you hold it
+- The swipes for brightness and volume can be turned off
+- More room on unfolded iPhones and iPads
+- French and Chinese
+- Works on iPhones set to China or Iran: YouTube refused every list there
+
 ## 0.3.3
 
 - "I have 20 minutes": the clock on Home makes a mix that fits your time

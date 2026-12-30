@@ -57,6 +57,10 @@ pub enum Ask {
     MineMore {
         token: String,
     },
+    /// A playlist that only the person can see, like "Watch later".
+    MineList {
+        id: String,
+    },
     /// Where to report that a video was watched, for the history.
     History {
         video: String,
@@ -115,6 +119,7 @@ pub enum Page {
     Channels,
     History,
     Library,
+    Playlists,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize)]
@@ -128,8 +133,29 @@ pub enum Like {
 /// Language and country, so titles and results fit the person.
 #[derive(Debug, Deserialize)]
 pub struct Place {
+    #[serde(deserialize_with = "youtubes_language")]
     pub language: String,
+    #[serde(deserialize_with = "youtubes_country")]
     pub country: String,
+}
+
+/// YouTube refuses everything asked for from these two, wherever someone really is.
+fn youtubes_country<'a, D: serde::Deserializer<'a>>(from: D) -> Result<String, D::Error> {
+    let country = String::deserialize(from)?;
+    Ok(match country.as_str() {
+        "CN" | "IR" => "US".to_owned(),
+        _ => country,
+    })
+}
+
+/// YouTube refuses everything asked for in plain "zh": it wants to know which Chinese.
+fn youtubes_language<'a, D: serde::Deserializer<'a>>(from: D) -> Result<String, D::Error> {
+    let language = String::deserialize(from)?;
+    Ok(if language == "zh" {
+        "zh-CN".to_owned()
+    } else {
+        language
+    })
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -248,10 +274,14 @@ pub fn request(ask: &Ask, place: &Place, key: Option<&str>) -> Option<Request> {
                 Page::Channels => "FEchannels",
                 Page::History => "FEhistory",
                 Page::Library => "FEmy_youtube",
+                Page::Playlists => "FEplaylist_aggregation",
             };
             mine("browse", json!({ "browseId": id }))
         }
         Ask::MineMore { token } => mine("browse", json!({ "continuation": token })),
+        Ask::MineList { id } if is_id(id) => {
+            mine("browse", json!({ "browseId": format!("VL{id}") }))
+        }
         Ask::History { video, stamp } if is_video_id(video) => mine(
             "player",
             json!({
@@ -340,6 +370,7 @@ pub fn request(ask: &Ask, place: &Place, key: Option<&str>) -> Option<Request> {
         Ask::Browse { .. }
         | Ask::Watch { .. }
         | Ask::Player { .. }
+        | Ask::MineList { .. }
         | Ask::History { .. }
         | Ask::Like { .. }
         | Ask::Subscribe { .. }
@@ -477,6 +508,20 @@ pub fn report(address: &str, play: &str, from: f64, seconds: f64, started: bool)
 mod tests {
     use super::*;
 
+    #[test]
+    fn youtube_is_only_asked_for_places_it_knows() {
+        let place = |language: &str, country: &str| {
+            let place = format!(r#"{{"language":"{language}","country":"{country}"}}"#);
+            let place = serde_json::from_str::<Place>(&place).unwrap();
+            (place.language, place.country)
+        };
+        let pair = |a: &str, b: &str| (a.to_owned(), b.to_owned());
+        assert_eq!(place("zh", "CN"), pair("zh-CN", "US"));
+        assert_eq!(place("zh-TW", "TW"), pair("zh-TW", "TW"));
+        assert_eq!(place("fr", "CA"), pair("fr", "CA"));
+        assert_eq!(place("fa", "IR"), pair("fa", "US"));
+    }
+
     const VIDEO: &str = "jNQXAC9IVRw";
 
     fn ask(ask: &str, key: Option<&str>) -> Option<Request> {
@@ -502,6 +547,8 @@ mod tests {
         }
         for question in [
             r#"{"ask":"mine","page":"home"}"#.to_owned(),
+            r#"{"ask":"mine","page":"playlists"}"#.to_owned(),
+            r#"{"ask":"minelist","id":"WL"}"#.to_owned(),
             format!(r#"{{"ask":"like","video":"{VIDEO}","like":"like"}}"#),
             format!(r#"{{"ask":"standing","video":"{VIDEO}"}}"#),
         ] {

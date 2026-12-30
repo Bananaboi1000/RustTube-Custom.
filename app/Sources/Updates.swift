@@ -168,7 +168,7 @@ struct UpdatesPage: View {
                 .row(palette)
             }
             if case .there(let version) = updates.state {
-                Rows(title: "New: \(version.number)") {
+                Rows(title: String(localized: "New: \(version.number)")) {
                     if !version.news.isEmpty {
                         Text(version.news).font(.words).foregroundStyle(palette[.onSurface]).row(palette)
                     }

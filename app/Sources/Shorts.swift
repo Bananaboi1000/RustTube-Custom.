@@ -396,7 +396,7 @@ private struct ShortPage: View {
             .padding(.bottom, room - 8)
             if isCurrent {
                 if let problem = model.itemProblem {
-                    Text(problem).font(.words).multilineTextAlignment(.center).padding(40).background(.black.opacity(0.6))
+                    Text(said(problem)).font(.words).multilineTextAlignment(.center).padding(40).background(.black.opacity(0.6))
                 } else if !model.hasPicture {
                     Loader(size: 56)
                 }
@@ -458,7 +458,7 @@ private struct ShortPage: View {
                     }
                 }
             }
-            Text(Features.shared.isOn(.spoilers) && Features.shared.isSecret(page?.channel ?? item.channel) ? "Title hidden, no spoilers" : page?.title ?? item.title)
+            Text(Features.shared.isOn(.spoilers) && Features.shared.isSecret(page?.channel ?? item.channel) ? said("Title hidden, no spoilers") : page?.title ?? item.title)
                 .font(.words)
                 .lineLimit(2)
         }
@@ -490,7 +490,7 @@ private struct ShortPage: View {
     private func button(_ icon: String, _ words: String?, _ name: String, action: @escaping () -> Void) -> some View {
         Button(action: action) { label(icon, words) }
             .buttonStyle(Soft(scale: 0.85))
-            .accessibilityLabel(name)
+            .accessibilityLabel(said(name))
     }
 
     private func label(_ icon: String, _ words: String?) -> some View {
@@ -500,7 +500,7 @@ private struct ShortPage: View {
                 .contentTransition(.symbolEffect(.replace))
                 .frame(width: 50, height: 50)
                 .paper(.black.opacity(0.35), in: Circle(), presses: true)
-            if let words { Text(words).font(.google(12, .semibold, like: .caption)).lineLimit(1) }
+            if let words { Text(said(words)).font(.google(12, .semibold, like: .caption)).lineLimit(1) }
         }
     }
 }

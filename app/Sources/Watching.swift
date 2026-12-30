@@ -34,6 +34,10 @@ final class Watching {
     static let languages = ["en", "fr", "es", "de", "pt", "it", "nl", "pl", "ru", "uk", "tr", "ar", "hi", "id", "ja", "ko", "zh"]
     static let voices = ["original", "phone"] + languages
     var usualSpeed: Double { didSet { save(usualSpeed, "usualSpeed") } }
+    /// While a finger rests on the video.
+    var holdSpeed: Double { didSet { save(holdSpeed, "holdSpeed") } }
+    /// Swipes at the sides of full screen change brightness and volume.
+    var slides: Bool { didSet { save(slides, "slides") } }
     /// The tallest picture on Wi-Fi and on mobile data, 0 for automatic.
     var wifiHeight: Int { didSet { save(wifiHeight, "wifiHeight") } }
     var mobileHeight: Int { didSet { save(mobileHeight, "mobileHeight") } }
@@ -43,13 +47,15 @@ final class Watching {
 
     private init() {
         let saved = UserDefaults.standard
-        saved.register(defaults: ["showsDislikes": true, "autoplays": true, "goesOn": true, "turnsAlong": true, "usualSpeed": 1.0])
+        saved.register(defaults: ["showsDislikes": true, "autoplays": true, "goesOn": true, "turnsAlong": true, "usualSpeed": 1.0, "holdSpeed": 2.0, "slides": true])
         showsDislikes = saved.bool(forKey: "showsDislikes")
         autoplays = saved.bool(forKey: "autoplays")
         goesOn = saved.bool(forKey: "goesOn")
         turnsAlong = saved.bool(forKey: "turnsAlong")
         voice = saved.string(forKey: "voice") ?? "original"
         usualSpeed = saved.double(forKey: "usualSpeed")
+        holdSpeed = saved.double(forKey: "holdSpeed")
+        slides = saved.bool(forKey: "slides")
         wifiHeight = saved.integer(forKey: "wifiHeight")
         mobileHeight = saved.integer(forKey: "mobileHeight")
         network.pathUpdateHandler = { path in
@@ -76,7 +82,7 @@ enum Sleep: Hashable {
     var name: String {
         switch self {
         case .never: "Off"
-        case .minutes(let minutes): "\(minutes) minutes"
+        case .minutes(let minutes): String(localized: "\(minutes) minutes")
         case .end: "End of the video"
         }
     }
@@ -88,7 +94,9 @@ struct WatchingPage: View {
     @State private var watching = Watching.shared
     @State private var pip = PiP.shared
     @State private var features = Features.shared
+    @State private var sponsor = Sponsor.shared
     @Environment(\.palette) private var palette
+    @Environment(\.isGlass) private var isGlass
 
     var body: some View {
         Page(title: "Watching") {
@@ -96,6 +104,7 @@ struct WatchingPage: View {
                 toggle("Autoplay", "The next video starts by itself.", $watching.autoplays)
                 toggle("Go on where you stopped", "Also after watching in YouTube's own app, with your account. Turning it off forgets all places on this iPhone.", $watching.goesOn)
                 toggle("Full screen when you turn the phone", "Also with the iPhone's rotation lock on.", $watching.turnsAlong)
+                toggle("Swipe for brightness and volume", "In full screen, at the left and the right side. Turned off, a swipe down makes the video small.", $watching.slides)
                 toggle("Skip silence", "Plays faster while nobody talks. Works with videos that have captions.", $features.skipsSilence)
             }
             if PiP.isSupported {
@@ -104,8 +113,19 @@ struct WatchingPage: View {
                     toggle("Open PiP by itself", "When you leave the app while a video plays.", $pip.opensItself)
                 }
             }
+            Rows(title: "SponsorBlock") {
+                toggle("SponsorBlock", "Jumps over parts that other viewers have marked.", $sponsor.isOn.animation(Motion.spatial))
+                if sponsor.isOn { ForEach(Sponsor.kinds) { kind($0) } }
+            }
+            if sponsor.isOn {
+                Text("SponsorBlock only gets four letters of a scrambled video id, so it can't tell what you watch.")
+                    .font(.small)
+                    .foregroundStyle(palette[.onSurfaceVariant])
+                    .padding(.horizontal, 16)
+            }
             Rows(title: "Speed and quality") {
-                choice("Speed", $watching.usualSpeed, [0.75, 1, 1.25, 1.5, 1.75, 2]) { $0 == 1 ? "Normal" : "\($0.formatted())×" }
+                choice("Speed", $watching.usualSpeed, Speeds.all.map(Double.init)) { Speeds.name(Float($0)) }
+                choice("Speed while you hold the video", $watching.holdSpeed, [1.25, 1.5, 1.75, 2]) { Speeds.name(Float($0)) }
                 choice("Quality on Wi-Fi", $watching.wifiHeight, [0, 2160, 1440, 1080, 720, 480, 360], height)
                 choice("Quality on mobile data", $watching.mobileHeight, [0, 1080, 720, 480, 360, 240, 144], height)
                 toggle("Remember for each channel", "A channel keeps the speed and captions you choose while watching it.", features.toggle(.habits))
@@ -144,7 +164,31 @@ struct WatchingPage: View {
         }
     }
 
-    private func height(_ height: Int) -> String { height == 0 ? "Automatic" : "Up to \(height)p" }
+    private func kind(_ kind: Sponsor.Kind) -> some View {
+        HStack(spacing: 12) {
+            Circle().fill(kind.color).frame(width: 12, height: 12).accessibilityHidden(true)
+            Explained(name: kind.name, words: kind.words)
+            Spacer(minLength: 8)
+            Menu {
+                Picker(said(kind.name), selection: Binding(get: { sponsor.way(of: kind.id) }, set: { sponsor.set($0, for: kind.id) })) {
+                    ForEach(Sponsor.Way.allCases, id: \.self) { Text(said($0.name)).tag($0) }
+                }
+            } label: {
+                Text(said(sponsor.way(of: kind.id).name))
+                    .font(.label)
+                    .lineLimit(1)
+                    .foregroundStyle(palette[.onSecondaryContainer])
+                    .padding(.horizontal, 14)
+                    .frame(minWidth: 64, minHeight: 36)
+                    .background(palette[.secondaryContainer].opacity(isGlass ? 0.6 : 1), in: Capsule())
+            }
+            .accessibilityLabel(said(kind.name))
+            .accessibilityValue(said(sponsor.way(of: kind.id).name))
+        }
+        .row(palette)
+    }
+
+    private func height(_ height: Int) -> String { height == 0 ? said("Automatic") : String(localized: "Up to \(height)p") }
 
     private func toggle(_ name: String, _ words: String, _ isOn: Binding<Bool>) -> some View {
         Toggle(isOn: isOn) { Explained(name: name, words: words) }.toggleStyle(MaterialSwitch()).row(palette)
@@ -154,12 +198,12 @@ struct WatchingPage: View {
         _ name: String, _ value: Binding<Value>, _ all: [Value], _ words: @escaping (Value) -> String
     ) -> some View {
         Menu {
-            Picker(name, selection: value) { ForEach(all, id: \.self) { Text(words($0)).tag($0) } }
+            Picker(said(name), selection: value) { ForEach(all, id: \.self) { Text(said(words($0))).tag($0) } }
         } label: {
             HStack {
-                Text(name).font(.title2).foregroundStyle(palette[.onSurface])
+                Text(said(name)).font(.title2).foregroundStyle(palette[.onSurface])
                 Spacer()
-                Text(words(value.wrappedValue)).font(.label).foregroundStyle(palette[.primary])
+                Text(said(words(value.wrappedValue))).font(.label).foregroundStyle(palette[.primary])
             }
             .row(palette)
         }

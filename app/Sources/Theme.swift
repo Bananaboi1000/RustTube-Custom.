@@ -77,6 +77,8 @@ final class ThemeStore {
     /// `#rrggbb`, from the thumbnail of the video that is playing.
     var video: String { didSet { save(video, "video"); if color == "video" { paint() } } }
     var mode: Mode { didSet { save(mode.rawValue, "mode") } }
+    /// Dark is really black then.
+    var isBlack: Bool { didSet { UserDefaults.standard.set(isBlack, forKey: "black"); paint() } }
     var style: Style { didSet { save(style.rawValue, "style") } }
     /// How frosted the glass is: 0 is clear, 1 hides nearly everything behind it.
     var frost: Double { didSet { UserDefaults.standard.set(frost, forKey: "frost") } }
@@ -89,7 +91,7 @@ final class ThemeStore {
         var choices: [ColorChoice]
     }
 
-    nonisolated static let first = paint(color: "blue", custom: "#00897b", video: "#4285f4")
+    nonisolated static let first = paint(color: "blue", custom: "#00897b", video: "#4285f4", black: false)
 
     private init() {
         let saved = UserDefaults.standard
@@ -98,6 +100,7 @@ final class ThemeStore {
         video = saved.string(forKey: "video") ?? "#4285f4"
         style = saved.string(forKey: "style").flatMap(Style.init) ?? .material
         frost = saved.object(forKey: "frost") as? Double ?? 0.3
+        isBlack = saved.bool(forKey: "black")
         mode = saved.string(forKey: "mode").flatMap(Mode.init) ?? .system
         movement = saved.string(forKey: "movement").flatMap(Movement.init) ?? .expressive
         light = Self.first.light
@@ -109,7 +112,7 @@ final class ThemeStore {
     private func save(_ value: String, _ key: String) { UserDefaults.standard.set(value, forKey: key) }
 
     private func paint() {
-        let painted = Self.paint(color: color, custom: custom, video: video)
+        let painted = Self.paint(color: color, custom: custom, video: video, black: isBlack)
         withAnimation(.easeInOut(duration: 0.35)) {
             light = painted.light
             dark = painted.dark
@@ -117,7 +120,13 @@ final class ThemeStore {
         }
     }
 
-    nonisolated private static func paint(color: String, custom: String, video: String) -> Painted {
+    nonisolated private static func paint(color: String, custom: String, video: String, black: Bool) -> Painted {
+        struct Wish: Encodable {
+            var color: String
+            var custom: String
+            var video: String
+            var black: Bool
+        }
         struct Answer: Decodable {
             struct Choice: Decodable {
                 var id: String
@@ -129,7 +138,7 @@ final class ThemeStore {
             var dark: [String: String]
             var choices: [Choice]
         }
-        let wish = (try? JSONEncoder().encode(["color": color, "custom": custom, "video": video])) ?? Data()
+        let wish = (try? JSONEncoder().encode(Wish(color: color, custom: custom, video: video, black: black))) ?? Data()
         guard let answer: Answer = Core.value(rt_theme, wish) else {
             return Painted(light: Palette([:]), dark: Palette([:]), choices: [])
         }

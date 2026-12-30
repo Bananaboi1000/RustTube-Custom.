@@ -36,10 +36,10 @@ struct Place: Encodable, Sendable {
 
     static var here: Place {
         let locale = Locale.current
-        return Place(
-            language: locale.language.languageCode?.identifier ?? "en",
-            country: locale.region?.identifier ?? "US"
-        )
+        var language = locale.language.languageCode?.identifier ?? "en"
+        // There are two of them for YouTube, and it refuses the bare "zh".
+        if language == "zh" { language = locale.language.script == .hanTraditional ? "zh-TW" : "zh-CN" }
+        return Place(language: language, country: locale.region?.identifier ?? "US")
     }
 }
 
@@ -52,11 +52,11 @@ enum Problem: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .offline: "No connection to YouTube. Check your internet and try again."
-        case .refused(let status): "YouTube did not answer the way it should (\(status))."
-        case .unreadable: "YouTube sent something RustTube can't read. There may be a new version of RustTube."
-        case .signedOut: "Sign in to see this."
-        case .youtube(let words): words
+        case .offline: said("No connection to YouTube. Check your internet and try again.")
+        case .refused(let status): String(localized: "YouTube did not answer the way it should (\(status)).")
+        case .unreadable: said("YouTube sent something RustTube can't read. There may be a new version of RustTube.")
+        case .signedOut: said("Sign in to see this.")
+        case .youtube(let words): said(words)
         }
     }
 }
@@ -223,6 +223,22 @@ actor YouTube {
     }
 
     func mine(_ page: String, key: String) async throws -> Feed { try await feed(Ask(ask: "mine", page: page, key: key)) }
+
+    /// The person's own playlists and the ones they saved.
+    func playlists(key: String) async throws -> Feed {
+        var feed = (try? await mine("playlists", key: key))?.playlists ?? Feed()
+        try Task.checkCancellation()
+        if feed.isEmpty { feed = try await mine("library", key: key).playlists }
+        // The first parts can hold only other things.
+        for _ in 0..<5 where feed.isEmpty {
+            guard let token = feed.more else { break }
+            feed.add(try await more(token, kind: "minemore", key: key).playlists)
+        }
+        return feed
+    }
+
+    /// A playlist only the person can see, like "Watch later".
+    func ownPlaylist(_ id: String, key: String) async throws -> Feed { try await feed(Ask(ask: "minelist", id: id, key: key)) }
 
     func shorts(_ token: String?, after video: String?, key: String?) async throws -> Feed {
         let reply = try await send(Ask(ask: "shorts", token: token, video: video, key: key))

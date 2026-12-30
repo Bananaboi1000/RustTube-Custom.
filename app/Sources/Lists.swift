@@ -30,7 +30,7 @@ private struct Length: View {
 
     var body: some View {
         if let words = item.live ? "Live" : item.length, item.live || !Features.shared.isSecret(item) {
-            Text(words)
+            Text(said(words))
                 .font(.google(12, .semibold, like: .caption).monospacedDigit())
                 .foregroundStyle(item.live ? palette[.onPrimary] : .white)
                 .padding(.horizontal, 7)
@@ -234,15 +234,30 @@ struct FeedList<Top: View>: View {
     @Environment(\.bottomRoom) private var bottomRoom
     @AppStorage("hidesShorts") private var hidesShorts = false
 
+    /// With more than one beside each other a list can end in the middle of a row. The next
+    /// list helps out, or there would be a hole above the Shorts.
+    private func filled(_ blocks: [Block], _ count: Int) -> [Block] {
+        guard count > 1 else { return blocks }
+        var all = blocks
+        for place in all.indices where all[place].layout == .list {
+            while all[place].items.count % count != 0,
+                  let next = all.indices.first(where: { $0 > place && all[$0].layout == .list && all[$0].title == nil && !all[$0].items.isEmpty }) {
+                all[place].items.append(all[next].items.removeFirst())
+            }
+        }
+        return all.filter { !$0.items.isEmpty }
+    }
+
     var body: some View {
         GeometryReader { area in
-            let wide = area.size.width > 600
-            let columns = wide ? [GridItem(.flexible(), spacing: 20), GridItem(.flexible())] : [GridItem(.flexible())]
-            let width = (area.size.width - (wide ? 52 : 32)) / CGFloat(columns.count)
+            // One on a phone, two on an unfolded one, more on an iPad.
+            let count = area.size.width > 600 ? max(Int((area.size.width - 12) / 340), 2) : 1
+            let columns = Array(repeating: GridItem(.flexible(), spacing: 20, alignment: .top), count: count)
+            let width = (area.size.width - 32 - CGFloat(count - 1) * 20) / CGFloat(count)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 24) {
                     top
-                    ForEach(blocks, id: \.items.first?.id) { block in
+                    ForEach(filled(blocks, count), id: \.items.first?.id) { block in
                         if block.layout == .list {
                             LazyVGrid(columns: columns, spacing: 24) {
                                 ForEach(Array(block.items.enumerated()), id: \.element.id) { place, item in
@@ -296,7 +311,7 @@ struct FeedList<Top: View>: View {
     private func shelf(_ block: Block) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             if let title = block.title ?? (block.items.first?.kind == .short ? "Shorts" : nil) {
-                Text(title).font(.title1).foregroundStyle(palette[.onSurface]).padding(.horizontal, 20)
+                Text(said(title)).font(.title1).foregroundStyle(palette[.onSurface]).padding(.horizontal, 20)
                     .accessibilityAddTraits(.isHeader)
             }
             ScrollView(.horizontal) {
@@ -315,25 +330,36 @@ struct FeedList<Top: View>: View {
 }
 
 extension View {
-    /// For the scrolling of a whole page: the dock goes away on the way down.
+    /// For the scrolling of a whole page: the dock goes away on the way down, and a tap on
+    /// the tab goes to the top.
     func movesDock() -> some View { modifier(MovesDock()) }
 }
 
 private struct MovesDock: ViewModifier {
+    @State private var position = ScrollPosition(idType: String.self)
+    @State private var router = Router.shared
+    @Environment(\.tab) private var tab
+
     private struct Place: Equatable {
         var now: Double
         var end: Double
     }
 
     func body(content: Content) -> some View {
-        content.onScrollGeometryChange(for: Place.self) { area in
+        content
+        .scrollPosition($position)
+        .onChange(of: tab.flatMap { router.tops[$0] }) {
+            Smooth.shared.keep()
+            withAnimation(Motion.isOff ? nil : .easeInOut(duration: 0.4)) { position.scrollTo(edge: .top) }
+        }
+        .onScrollGeometryChange(for: Place.self) { area in
             Place(
                 now: area.contentOffset.y + area.contentInsets.top,
                 end: area.contentSize.height + area.contentInsets.top + area.contentInsets.bottom - area.containerSize.height
             )
         } action: { old, new in
-            // A list that grows is no scrolling.
-            if old.end == new.end { Router.shared.scrolled(from: old.now, to: new.now, end: new.end) }
+            // A list that grows is no scrolling, but another one can start at the top again.
+            if new.now < 40 { router.showDock() } else if old.end == new.end { Router.shared.scrolled(from: old.now, to: new.now, end: new.end) }
         }
     }
 }
@@ -341,4 +367,8 @@ private struct MovesDock: ViewModifier {
 extension EnvironmentValues {
     /// What the bar and the small player cover at the bottom.
     @Entry var bottomRoom: CGFloat = 0
+    /// The tab a page is in.
+    @Entry var tab: Router.Tab?
+    /// How high the page below the video is, or nothing where there is no such place.
+    @Entry var roomBelow: CGFloat = 0
 }

@@ -62,12 +62,27 @@ pub struct Feed {
     pub blocks: Vec<Block>,
     /// Ask with this for the rest.
     pub more: Option<String>,
+    /// What the page says about itself: "@TED", "28.1M subscribers", "5.9K videos".
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub about: Vec<String>,
 }
 
 pub fn feed(reply: &Json) -> Feed {
     let mut picker = Picker::default();
     picker.walk(reply);
+    picker.feed.about = about(reply).unwrap_or_default();
     picker.feed
+}
+
+/// The lines below the name of a channel or a playlist.
+fn about(reply: &Json) -> Option<Vec<String>> {
+    let rows = reply
+        .get("header")?
+        .find("pageHeaderViewModel")?
+        .list_at("metadata/contentMetadataViewModel/metadataRows");
+    let parts = rows.iter().flat_map(|row| row.list_at("metadataParts"));
+    let words = parts.filter_map(|part| part.words_at("text"));
+    Some(words.filter(|w| w != "Playlist").collect())
 }
 
 #[derive(Default)]
@@ -310,12 +325,16 @@ fn lockup(v: &Json) -> Option<Item> {
     let image = v.get("contentImage");
     let rows = about.list_at("metadata/contentMetadataViewModel/metadataRows");
     // On a channel's own page nobody says whose video it is, and the first line is about
-    // the views already.
+    // the views already. YouTube answers in the language of the phone, so what counts is
+    // how the line is built: a name stands alone.
     let is_own = kind == Kind::Video
         && rows.first().is_some_and(|row| {
-            row.list_at("metadataParts")
-                .iter()
-                .any(|part| part.words_at("text").is_some_and(|w| is_age(part, &w)))
+            let parts = row.list_at("metadataParts");
+            parts.len() > 1
+                || parts.iter().any(|part| {
+                    part.get("leadingIcon").is_some()
+                        || part.words_at("text").is_some_and(|w| is_age(part, &w))
+                })
         });
     let mut rows = rows.iter();
     let owner = if is_own { None } else { rows.next() };
@@ -512,10 +531,13 @@ fn channel(v: &Json) -> Option<Item> {
     let avatar = picture(v.list_at("thumbnail/thumbnails"));
     let name = v.words_at("title")?;
     // Channels with an @name have the subscribers where the videos used to be.
-    let subscribers = ["videoCountText", "subscriberCountText"]
-        .into_iter()
-        .filter_map(|key| v.words_at(key))
-        .find(|words| !words.starts_with('@') && words.contains("subscriber"));
+    let subscribers = v
+        .words_at("subscriberCountText")
+        .filter(|words| !words.starts_with('@'))
+        .or_else(|| {
+            v.words_at("subscriberCountText")
+                .and_then(|_| v.words_at("videoCountText"))
+        });
     Some(Item {
         kind: Kind::Channel,
         id: id.to_owned(),
@@ -608,6 +630,7 @@ pub fn sequence(reply: &Json) -> Feed {
             items,
         }],
         more: more.map(str::to_owned),
+        about: Vec::new(),
     }
 }
 
@@ -622,7 +645,9 @@ pub fn flat(feed: Feed) -> Feed {
         items,
     };
     let mut blocks = Vec::new();
-    let rest = videos.split_off(videos.len().min(3));
+    // Six fill the rows with one, two and three beside each other.
+    let first = if shorts.is_empty() { videos.len() } else { 6 };
+    let rest = videos.split_off(videos.len().min(first));
     blocks.push(list(videos));
     blocks.push(Block {
         title: Some("Shorts".to_owned()),
@@ -634,6 +659,7 @@ pub fn flat(feed: Feed) -> Feed {
     Feed {
         blocks,
         more: feed.more,
+        about: feed.about,
     }
 }
 
@@ -672,7 +698,10 @@ pub fn mix(feeds: &[Feed], watched: &[String]) -> Feed {
             items,
         }]
     };
-    Feed { blocks, more: None }
+    Feed {
+        blocks,
+        ..Feed::default()
+    }
 }
 
 #[cfg(test)]
@@ -689,15 +718,54 @@ mod tests {
         };
         let views = r#"{"metadataParts":[{"text":{"content":"46K views"}},{"text":{"content":"19 hours ago"}}]}"#;
         let name = r#"{"metadataParts":[{"text":{"content":"Someone"}}]}"#;
-        for (rows, channel) in [
-            (views.to_owned(), None),
-            (format!("{name},{views}"), Some("Someone")),
+        let french = r#"{"metadataParts":[{"text":{"content":"46K views"}},{"text":{"content":"il y a 19 heures"}}]}"#;
+        for (rows, channel, age) in [
+            (views.to_owned(), None, "19 hours ago"),
+            (format!("{name},{views}"), Some("Someone"), "19 hours ago"),
+            (french.to_owned(), None, "il y a 19 heures"),
+            (
+                format!("{name},{french}"),
+                Some("Someone"),
+                "il y a 19 heures",
+            ),
         ] {
             let feed = feed(&crate::json::read(page(&rows).as_bytes()).unwrap());
             let item = &feed.blocks[0].items[0];
             assert_eq!(item.channel.as_ref().map(|c| c.name.as_str()), channel);
             assert_eq!(item.views.as_deref(), Some("46K views"));
-            assert_eq!(item.age.as_deref(), Some("19 hours ago"));
+            assert_eq!(item.age.as_deref(), Some(age));
         }
+    }
+
+    #[test]
+    fn a_channel_has_its_subscribers_in_every_language() {
+        for (videos, subscribers, shown) in [
+            (
+                "28,1 M d\u{2019}abonnés",
+                "@TED",
+                Some("28,1 M d\u{2019}abonnés"),
+            ),
+            (
+                "5.9K videos",
+                "28.1M subscribers",
+                Some("28.1M subscribers"),
+            ),
+        ] {
+            let page = format!(
+                r#"{{"contents":[{{"channelRenderer":{{"channelId":"UCAuUUnT6oDeKwE6v1NGQxug","title":{{"simpleText":"TED"}},
+                "videoCountText":{{"simpleText":"{videos}"}},"subscriberCountText":{{"simpleText":"{subscribers}"}}}}}}]}}"#
+            );
+            let feed = feed(&crate::json::read(page.as_bytes()).unwrap());
+            assert_eq!(feed.blocks[0].items[0].views.as_deref(), shown);
+        }
+    }
+
+    #[test]
+    fn a_page_says_how_many_follow_it() {
+        let page = r#"{"header":{"pageHeaderRenderer":{"content":{"pageHeaderViewModel":{"metadata":{"contentMetadataViewModel":{"metadataRows":[
+            {"metadataParts":[{"text":{"content":"@TED"}}]},
+            {"metadataParts":[{"text":{"content":"28.1M subscribers"}},{"text":{"content":"5.9K videos"}}]}]}}}}}},"contents":[]}"#;
+        let feed = feed(&crate::json::read(page.as_bytes()).unwrap());
+        assert_eq!(feed.about, ["@TED", "28.1M subscribers", "5.9K videos"]);
     }
 }

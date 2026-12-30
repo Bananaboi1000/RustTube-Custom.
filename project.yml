@@ -4,7 +4,6 @@ options:
   bundleIdPrefix: com.trapnewz
   deploymentTarget:
     iOS: "18.0"
-    tvOS: "18.0"
   createIntermediateGroups: true
 
 targets:
@@ -29,6 +28,7 @@ targets:
         # 120 pictures a second on phones that can
         CADisableMinimumFrameDurationOnPhone: true
         ITSAppUsesNonExemptEncryption: false
+        CFBundleLocalizations: [en, fr, zh-Hans]
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationLandscapeLeft
@@ -41,11 +41,12 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.trapnewz.rusttube
-        MARKETING_VERSION: 0.3.3
-        CURRENT_PROJECT_VERSION: 7
+        MARKETING_VERSION: 0.3.4
+        CURRENT_PROJECT_VERSION: 8
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: Night Ocean Coral Mono Play
         # The Rust core: `cargo build --release --target aarch64-apple-ios` first
         SWIFT_INCLUDE_PATHS: $(SRCROOT)/core/include
         # iOS 18 doesn't have the model for the recap
@@ -53,63 +54,3 @@ targets:
         "LIBRARY_SEARCH_PATHS[sdk=iphoneos*]": $(SRCROOT)/target/aarch64-apple-ios/release
         "LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]": $(SRCROOT)/target/aarch64-apple-ios-sim/release
         "ARCHS[sdk=iphonesimulator*]": arm64
-
-  # The Apple TV app. Everything that has no screen comes from the iPhone app.
-  RustTubeTV:
-    type: application
-    platform: tvOS
-    sources:
-      - path: tv/Sources
-      - path: tv/Assets.xcassets
-      - path: app/Resources
-      - path: app/Sources/Account.swift
-      - path: app/Sources/Core.swift
-      - path: app/Sources/Opened.swift
-      - path: app/Sources/Pictures.swift
-      - path: app/Sources/Places.swift
-      - path: app/Sources/Stores.swift
-      - path: app/Sources/Theme.swift
-      - path: app/Sources/YouTube.swift
-    info:
-      path: build/TV-Info.plist
-      properties:
-        CFBundleDisplayName: RustTube
-        CFBundleShortVersionString: $(MARKETING_VERSION)
-        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        UILaunchScreen: {}
-        # The picture in the corner goes on in other apps
-        UIBackgroundModes: [audio]
-        UIAppFonts: [GoogleSansFlex.ttf]
-        UIUserInterfaceStyle: Automatic
-        ITSAppUsesNonExemptEncryption: false
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.trapnewz.rusttube.tv
-        # Counts on its own
-        MARKETING_VERSION: 0.1.0
-        CURRENT_PROJECT_VERSION: 1
-        SWIFT_VERSION: "5.0"
-        TARGETED_DEVICE_FAMILY: "3"
-        ASSETCATALOG_COMPILER_APPICON_NAME: App Icon & Top Shelf Image
-        SWIFT_INCLUDE_PATHS: $(SRCROOT)/core/include
-        OTHER_LDFLAGS: -lrusttube_core
-        "LIBRARY_SEARCH_PATHS[sdk=appletvos*]": $(SRCROOT)/target/aarch64-apple-tvos/release
-        "LIBRARY_SEARCH_PATHS[sdk=appletvsimulator*]": $(SRCROOT)/target/aarch64-apple-tvos-sim/release
-        "ARCHS[sdk=appletvsimulator*]": arm64
-    scheme:
-      testTargets: [RustTubeTVTests]
-
-  # Presses the buttons of the remote
-  RustTubeTVTests:
-    type: bundle.ui-testing
-    platform: tvOS
-    sources:
-      - path: tv/Tests
-    dependencies:
-      - target: RustTubeTV
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.trapnewz.rusttube.tv.tests
-        SWIFT_VERSION: "5.0"
-        GENERATE_INFOPLIST_FILE: YES
-        "ARCHS[sdk=appletvsimulator*]": arm64

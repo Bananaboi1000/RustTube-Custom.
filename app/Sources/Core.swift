@@ -4,6 +4,11 @@
 import Foundation
 import RustTubeCore
 
+/// The app's own words in the language of the phone, from Localizable.xcstrings. SwiftUI does
+/// that by itself for words in quotes, but not for those that are handed on. What isn't in
+/// there stays as it is.
+func said(_ words: String) -> String { Bundle.main.localizedString(forKey: words, value: words, table: nil) }
+
 enum Core {
     typealias Function = @convention(c) (UnsafePointer<UInt8>?, Int) -> RTBytes
 
@@ -45,6 +50,11 @@ struct Channel: Codable, Hashable, Sendable {
     var id: String?
     var avatar: String?
     var verified: Bool
+
+    func isSame(as other: Channel) -> Bool {
+        if let id, let theirs = other.id { return id == theirs }
+        return name == other.name
+    }
 }
 
 struct Item: Codable, Hashable, Identifiable, Sendable {
@@ -84,11 +94,35 @@ struct Block: Codable, Hashable, Sendable {
 struct Feed: Codable, Hashable, Sendable {
     var blocks: [Block] = []
     var more: String?
+    /// What a page says about itself: "@TED", "28.1M subscribers", "5.9K videos".
+    var about: [String]?
 
     var isEmpty: Bool { blocks.isEmpty }
 
+    /// On a channel's own page YouTube leaves the channel out.
+    func named(_ channel: Channel) -> Feed {
+        var feed = self
+        for block in feed.blocks.indices {
+            for item in feed.blocks[block].items.indices where feed.blocks[block].items[item].kind != .channel {
+                feed.blocks[block].items[item].channel = channel
+            }
+        }
+        return feed
+    }
+
     /// Adds the next part and leaves out what is already there. Two cards with
     /// the same id would confuse the list.
+    /// Nothing but the playlists in it.
+    var playlists: Feed {
+        var feed = self
+        feed.blocks = blocks.compactMap { block in
+            var block = block
+            block.items.removeAll { $0.kind != .playlist }
+            return block.items.isEmpty ? nil : block
+        }
+        return feed
+    }
+
     mutating func add(_ next: Feed) {
         var seen = Set(blocks.flatMap(\.items).map(\.id))
         for var block in next.blocks {

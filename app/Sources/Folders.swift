@@ -13,7 +13,7 @@ struct FolderChips: View {
         ScrollView(.horizontal) {
             HStack(spacing: 8) {
                 if !features.folders.isEmpty {
-                    Chip(words: "All", isOn: chosen == nil) { chosen = nil }
+                    Chip(words: said("All"), isOn: chosen == nil) { chosen = nil }
                     ForEach(features.folders) { folder in
                         Chip(words: folder.name, isOn: chosen == folder.id) {
                             // A second tap opens it for changes.
@@ -88,7 +88,7 @@ private struct FolderSheet: View {
     }
 
     private func field(_ hint: String, _ words: Binding<String>) -> some View {
-        TextField(hint, text: words)
+        TextField(said(hint), text: words)
             .font(.words)
             .foregroundStyle(palette[.onSurface])
             .autocorrectionDisabled()
