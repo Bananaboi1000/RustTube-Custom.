@@ -2,9 +2,15 @@
 
 # RustTube Mobile
 
-A YouTube app of its own for iPhone, in Google's Material style. An Android app with the same core is in work. It is made to be quick, shows no ads, and works with your normal YouTube account. The part that does the thinking is written in Rust.
+An open source app for watching YouTube on your phone, in Google's Material style. The part that does the thinking is written in Rust, and every RustTube app shares it.
 
 Unofficial. Not connected to YouTube or Google.
+
+| Device | Needs | Get it |
+| --- | --- | --- |
+| **iPhone and iPad** | iOS 18 or newer | [Install](#install) |
+| **Android** | | in work, not ready yet |
+| **Apple TV** | tvOS 18 or newer | [RustTube TV](https://github.com/TrapNewz/RustTube-TV) |
 
 > **Early version.** Expect bugs, and please [report them](https://github.com/TrapNewz/RustTube-Mobile/issues).
 
@@ -16,24 +22,24 @@ Unofficial. Not connected to YouTube or Google.
 
 ## What it does
 
-- **Your YouTube:** recommendations, subscriptions, playlists, likes and history, or no account at all
-- **No ads:** they are never asked for
+This is about the iPhone app. The Android app starts smaller and gets there step by step.
+
+- **Your YouTube:** recommendations, subscriptions with the pictures of your channels, playlists, Watch later, likes and history. Or no account at all
 - **Keeps playing** with the screen off, or above other apps (PiP)
+- **Quality and speed:** up to 4K where the phone can decode it, double tap to jump, faster while you hold the video
+- **Comments:** read, sort and write them while the video goes on
 - **SponsorBlock:** jumps over paid parts and more, off until you turn it on
-- **Two themes:** Material or Liquid Glass
-- **Colors:** eight colors, one of them taken from the video you watch, light, dark and black, six app icons, and movement you can calm down or switch off
-- **Less tracking:** no usage reports, no ad tracking, no cookies. [What YouTube still sees](docs/DESIGN.md#privacy)
-- Up to 4K where the phone can decode it, quality and speed, double tap to jump, Hide Shorts
-- Comments: read, sort and write them
-- Shows dislikes, plays a queue, stops by itself at night. [What else is planned](docs/FEATURES.md)
-- Made for iPhone, also fills unfolded iPhones and iPads
+- **Finding things:** search inside a video for a word, a mix that fits the time you have, folders for subscriptions
+- **Captions** in two languages at once
+- **Your look:** Material or Liquid Glass, eight colors, light, dark and black, six app icons, and movement you can calm down
+- **Less tracking:** no usage reports, no ads and no ad tracking, no cookies. [What YouTube still sees](docs/DESIGN.md#privacy)
 - English, French and Chinese
 
-There are no downloads or notifications yet.
+There are no downloads. [What else is planned](docs/FEATURES.md)
 
 ## Install
 
-Needs iOS 18 or newer. Apple does not allow apps like this in the App Store, so it has to be sideloaded:
+For iPhone and iPad with iOS 18 or newer. It is not in the App Store, so it has to be sideloaded.
 
 ### Feather
 
@@ -47,10 +53,6 @@ Needs iOS 18 or newer. Apple does not allow apps like this in the App Store, so 
 
 You don't need a tweak. [RustTube Extra](https://github.com/TrapNewz/RustTube-Extra) is for YouTube's own app.
 
-### Apple TV
-
-There is an app for it: [RustTube TV](https://github.com/TrapNewz/RustTube-TV).
-
 ### Other tools
 
 - **AltStore or SideStore:** add the same address as a source.
@@ -58,7 +60,7 @@ There is an app for it: [RustTube TV](https://github.com/TrapNewz/RustTube-TV).
 
 ## Build it yourself
 
-Needs a Mac with Xcode 26, [Rust](https://rustup.rs) and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
+The iPhone app needs a Mac with Xcode 26, [Rust](https://rustup.rs) and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
 
 ```bash
 rustup target add aarch64-apple-ios aarch64-apple-ios-sim
@@ -67,7 +69,7 @@ xcodegen
 open RustTube.xcodeproj
 ```
 
-The core alone builds and tests on any computer: `cargo test`.
+The core alone builds and tests on any computer: `cargo test`. It is in `core`, the iPhone app in `app`.
 
 How it works and why it is made this way: [docs/DESIGN.md](docs/DESIGN.md).
 

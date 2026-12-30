@@ -1,4 +1,4 @@
-# How RustTube for iPhone is made
+# How RustTube is made
 
 For anyone who wants to change it or use parts of it.
 
