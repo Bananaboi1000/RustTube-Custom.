@@ -14,9 +14,9 @@ import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-HOME = "https://github.com/TrapNewz/RustTube-iOS"
+HOME = "https://github.com/TrapNewz/RustTube-Mobile"
 IPA = f"{HOME}/releases/download/feather/RustTube.ipa"
-ICON = "https://raw.githubusercontent.com/TrapNewz/RustTube-iOS/main/app/Assets.xcassets/AppIcon.appiconset/light.png"
+ICON = "https://raw.githubusercontent.com/TrapNewz/RustTube-Mobile/main/app/Assets.xcassets/AppIcon.appiconset/light.png"
 
 ipa, out = Path(sys.argv[1]), Path(sys.argv[2])
 with zipfile.ZipFile(ipa) as archive:

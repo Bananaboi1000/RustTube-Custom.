@@ -1,12 +1,12 @@
 <img src="app/Assets.xcassets/Crab.imageset/crab.png" width="96" alt="A crab with a play button for a body">
 
-# RustTube for iPhone
+# RustTube Mobile
 
-A YouTube app of its own, in Google's Material style. It is made to be quick, shows no ads, and works with your normal YouTube account. The part that does the thinking is written in Rust.
+A YouTube app of its own for iPhone, in Google's Material style. An Android app with the same core is in work. It is made to be quick, shows no ads, and works with your normal YouTube account. The part that does the thinking is written in Rust.
 
 Unofficial. Not connected to YouTube or Google.
 
-> **Early version.** Expect bugs, and please [report them](https://github.com/TrapNewz/RustTube-iOS/issues).
+> **Early version.** Expect bugs, and please [report them](https://github.com/TrapNewz/RustTube-Mobile/issues).
 
 <p>
   <img src="docs/pictures/home.jpg" width="32%" alt="Home with recommendations and videos to go on with">
@@ -40,7 +40,7 @@ Needs iOS 18 or newer. Apple does not allow apps like this in the App Store, so 
 1. In Feather, open **Sources** and add this repo:
 
    ```
-   https://raw.githubusercontent.com/TrapNewz/RustTube-iOS/main/feather.json
+   https://raw.githubusercontent.com/TrapNewz/RustTube-Mobile/main/feather.json
    ```
 
 2. Get RustTube from it, sign and install. New versions show up there by themselves.
@@ -54,7 +54,7 @@ There is an app for it: [RustTube TV](https://github.com/TrapNewz/RustTube-TV).
 ### Other tools
 
 - **AltStore or SideStore:** add the same address as a source.
-- **Anything else:** download `RustTube.ipa` from the [releases](https://github.com/TrapNewz/RustTube-iOS/releases). It is not signed, your tool does that.
+- **Anything else:** download `RustTube.ipa` from the [releases](https://github.com/TrapNewz/RustTube-Mobile/releases). It is not signed, your tool does that.
 
 ## Build it yourself
 
