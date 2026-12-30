@@ -219,7 +219,9 @@ actor YouTube {
 
     // MARK: Lists
 
-    func search(_ query: String) async throws -> Feed { try await feed(Ask(ask: "search", query: query)) }
+    func search(_ query: String, order: SearchOrder = .relevance) async throws -> Feed {
+        try await feed(Ask(ask: "search", query: query, filter: order.filter))
+    }
 
     func channel(_ id: String) async throws -> Feed {
         // The code opens the tab with the newest videos.

@@ -112,6 +112,8 @@ struct HomeScreen: View {
     @State private var account = Account.shared
     @State private var features = Features.shared
     @State private var hasTime = false
+    @State private var feedback = HomeFeedback.shared
+    @State private var confirmsReset = false
     @Environment(\.palette) private var palette
 
     var body: some View {
@@ -123,10 +125,12 @@ struct HomeScreen: View {
             VStack(alignment: .leading, spacing: 14) {
                 bar
                 chips
+                feedbackControls
                 if !account.isSignedIn { SignInCard().padding(.horizontal, 16) }
                 Unfinished()
             }
         }
+        .environment(\.showsHomeFeedback, true)
         .refreshable {
             store.load(keeps: true)
             await store.list.wait()
@@ -137,6 +141,27 @@ struct HomeScreen: View {
             store.load()
             Places.shared.askYouTube()
             PlayerModel.shared.accountChanged()
+        }
+    }
+
+    @ViewBuilder private var feedbackControls: some View {
+        if feedback.count > 0 {
+            HStack {
+                Text("\(feedback.count) hidden on this device")
+                    .font(.small)
+                    .foregroundStyle(palette[.onSurfaceVariant])
+                Spacer()
+                if feedback.last != nil {
+                    Button("Undo") { withAnimation(Motion.spatial) { feedback.undo() } }
+                }
+                Button("Reset") { confirmsReset = true }
+            }
+            .padding(.horizontal, 20)
+            .font(.small)
+            .confirmationDialog("Restore hidden recommendations?", isPresented: $confirmsReset) {
+                Button("Restore all", role: .destructive) { withAnimation(Motion.spatial) { feedback.clear() } }
+                Button("Cancel", role: .cancel) {}
+            }
         }
     }
 
@@ -187,6 +212,7 @@ struct SearchScreen: View {
     @State private var list = ListModel()
     @State private var words = ""
     @State private var asked = ""
+    @State private var order = SearchOrder.relevance
     @State private var suggestions: [String] = []
     @AppStorage("searches") private var saved = ""
     @FocusState private var isTyping: Bool
@@ -200,7 +226,10 @@ struct SearchScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             field
-            if isTyping || asked.isEmpty { proposals } else { results }
+            if isTyping || asked.isEmpty { proposals } else {
+                orderBar
+                results
+            }
         }
         .background { Ground().ignoresSafeArea() }
         .onAppear { if asked.isEmpty, router.tab == .search { isTyping = true } }
@@ -282,6 +311,35 @@ struct SearchScreen: View {
         .scrollDismissesKeyboard(.interactively)
     }
 
+    private var orderBar: some View {
+        HStack {
+            Menu {
+                ForEach(SearchOrder.allCases) { option in
+                    Button {
+                        guard option != order else { return }
+                        order = option
+                        search(asked)
+                    } label: {
+                        if option == order { Label(option.title, systemImage: "checkmark") }
+                        else { Text(option.title) }
+                    }
+                }
+            } label: {
+                Label(order.title, systemImage: "arrow.up.arrow.down")
+                    .font(.small)
+                    .foregroundStyle(palette[.onSurface])
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 40)
+                    .paper(palette[.surfaceHigh], in: Capsule())
+            }
+            .accessibilityLabel("Sort search results")
+            .accessibilityValue(order.title)
+            Spacer()
+        }
+        .padding(.horizontal, 16)
+        .padding(.bottom, 8)
+    }
+
     private var results: some View {
         FeedList(
             feed: list.feed, isLoading: list.isLoading, problem: list.problem, hasStopped: list.hasStopped,
@@ -296,7 +354,8 @@ struct SearchScreen: View {
         asked = query
         isTyping = false
         saved = ([query] + recent.filter { $0 != query }).prefix(12).joined(separator: "\n")
-        list.load { try await YouTube.shared.search(query) }
+        let selected = order
+        list.load { try await YouTube.shared.search(query, order: selected) }
     }
 }
 

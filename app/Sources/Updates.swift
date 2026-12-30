@@ -23,7 +23,7 @@ final class Updates {
     /// What the popup is about, while there is one.
     var offer: Version?
     /// Look once a day, and say so when there is something new.
-    var tells = UserDefaults.standard.object(forKey: "tellsUpdates") as? Bool ?? true {
+    var tells = UserDefaults.standard.object(forKey: "tellsUpdates") as? Bool ?? false {
         didSet { UserDefaults.standard.set(tells, forKey: "tellsUpdates") }
     }
 

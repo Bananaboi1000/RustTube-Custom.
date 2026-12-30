@@ -591,6 +591,17 @@ mod tests {
     }
 
     #[test]
+    fn search_sort_is_forwarded_to_youtube() {
+        for filter in ["CAI%3D", "CAM%3D"] {
+            let question = json!({"ask": "search", "query": "cats", "filter": filter});
+            let request = ask(&question.to_string(), None).unwrap();
+            let body: Value = serde_json::from_str(&request.body.unwrap()).unwrap();
+            assert_eq!(body["query"], "cats");
+            assert_eq!(body["params"], filter);
+        }
+    }
+
+    #[test]
     fn suggestions_in_both_encodings() {
         assert_eq!(
             suggestions(br#"["r",["rust","ruby"],[]]"#),

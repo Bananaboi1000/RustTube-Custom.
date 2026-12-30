@@ -45,6 +45,8 @@ private struct Length: View {
 struct LargeCard: View {
     var item: Item
     var width: CGFloat
+    @Environment(\.showsHomeFeedback) private var showsFeedback
+    private var hasFeedback: Bool { showsFeedback && (item.kind == .video || item.kind == .short) }
     @Environment(\.palette) private var palette
 
     var body: some View {
@@ -69,11 +71,15 @@ struct LargeCard: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(.horizontal, 4)
+                .padding(.trailing, hasFeedback ? 44 : 0)
             }
         }
         .buttonStyle(Soft(touched: { prepare(item) }))
         .modifier(ToQueue(item: item))
         .accessibilityElement(children: .combine)
+        .overlay(alignment: .bottomTrailing) {
+            if hasFeedback { HomeFeedbackMenu(item: item) }
+        }
     }
 }
 
@@ -185,7 +191,7 @@ struct Unfinished: View {
                     .accessibilityAddTraits(.isHeader)
                 ScrollView(.horizontal) {
                     LazyHStack(spacing: 10) {
-                        ForEach(items) { item in SmallCard(item: item).frame(width: 320) }
+                        ForEach(items) { item in SmallCard(item: item).frame(width: 320).environment(\.showsHomeFeedback, false) }
                     }
                     .padding(.horizontal, 16)
                 }
@@ -198,10 +204,12 @@ struct Unfinished: View {
 
 private struct ToQueue: ViewModifier {
     var item: Item
+    @Environment(\.showsHomeFeedback) private var showsFeedback
 
     func body(content: Content) -> some View {
         if item.kind == .video || item.kind == .short {
             content.contextMenu {
+                if showsFeedback { HomeFeedbackActions(item: item) }
                 Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") { PlayerModel.shared.add(item, first: true) }
                 Button("Add to queue", systemImage: "text.badge.plus") { PlayerModel.shared.add(item, first: false) }
                 if let url = URL(string: "https://youtu.be/\(item.id)") { ShareLink(item: url) }
@@ -233,6 +241,8 @@ struct FeedList<Top: View>: View {
     @Environment(\.palette) private var palette
     @Environment(\.bottomRoom) private var bottomRoom
     @AppStorage("hidesShorts") private var hidesShorts = false
+    @Environment(\.showsHomeFeedback) private var showsFeedback
+    @State private var feedback = HomeFeedback.shared
 
     /// With more than one beside each other a list can end in the middle of a row. The next
     /// list helps out, or there would be a hole above the Shorts.
@@ -276,12 +286,17 @@ struct FeedList<Top: View>: View {
                     if feed.isEmpty, isLoading || problem != nil {
                         Waiting(problem: problem, retry: retry)
                     } else if feed.more != nil, !feed.isEmpty {
-                        if hasStopped {
+                        if hasStopped || (showsFeedback && blocks.isEmpty) {
                             Button("Load more", action: more).buttonStyle(MaterialButton()).frame(maxWidth: .infinity).padding(.vertical, 8)
                         } else {
                             // Asks by itself, too: a part can have nothing in it that is shown.
                             Loader(size: 36).frame(maxWidth: .infinity).padding(.vertical, 8).id(feed.more).onAppear(perform: more)
                         }
+                    } else if showsFeedback, !feed.isEmpty, blocks.isEmpty {
+                        Text("No visible recommendations. Refresh or restore hidden videos above.")
+                            .font(.small)
+                            .foregroundStyle(palette[.onSurfaceVariant])
+                            .padding(.horizontal, 16)
                     }
                 }
                 .padding(.bottom, bottomRoom + 16)
@@ -294,10 +309,10 @@ struct FeedList<Top: View>: View {
 
     private var blocks: [Block] {
         let features = Features.shared
-        guard hidesShorts || filters && !features.words.isEmpty else { return feed.blocks }
+        guard hidesShorts || filters && !features.words.isEmpty || showsFeedback && feedback.count > 0 else { return feed.blocks }
         return feed.blocks.compactMap { block in
             var block = block
-            block.items.removeAll { hidesShorts && $0.kind == .short || filters && features.hides($0) }
+            block.items.removeAll { hidesShorts && $0.kind == .short || filters && features.hides($0) || showsFeedback && feedback.hides($0) }
             return block.items.isEmpty ? nil : block
         }
     }

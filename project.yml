@@ -17,7 +17,7 @@ targets:
     info:
       path: build/Info.plist
       properties:
-        CFBundleDisplayName: RustTube
+        CFBundleDisplayName: RustTube Custom
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSRequiresIPhoneOS: true
@@ -40,7 +40,7 @@ targets:
           - UIInterfaceOrientationLandscapeRight
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.trapnewz.rusttube
+        PRODUCT_BUNDLE_IDENTIFIER: com.rusttubecustom.ios
         MARKETING_VERSION: 0.3.5
         CURRENT_PROJECT_VERSION: 9
         SWIFT_VERSION: "5.0"
