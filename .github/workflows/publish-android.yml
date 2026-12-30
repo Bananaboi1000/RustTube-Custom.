@@ -68,6 +68,9 @@ jobs:
             gh release create android files/RustTube.apk --prerelease --target "$GITHUB_SHA" --title "$title" --notes-file notes.md
           fi
           # Last, so that nobody is told about a version that can't be loaded yet.
+          # The other button may have changed main since this one was pressed.
+          git fetch -q --depth=1 origin main
+          git checkout -q --detach FETCH_HEAD
           jq -n --arg version "$version" --arg news "$news" '{version: $version, news: $news}' > android.json
           git add android.json
           if ! git diff --cached --quiet; then
