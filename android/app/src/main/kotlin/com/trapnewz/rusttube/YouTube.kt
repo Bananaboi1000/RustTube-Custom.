@@ -275,7 +275,7 @@ object YouTube {
                 player.problem?.let { throw Problem.FromYouTube(it) }
                 if (!player.live) {
                     // The one the player starts with, see `START` in core/src/hls.rs.
-                    (player.video.firstOrNull { it.height <= 480 } ?: player.video.lastOrNull())?.let(::indexTask)
+                    (player.video.firstOrNull { it.size <= 480 } ?: player.video.lastOrNull())?.let(::indexTask)
                     player.audio?.let(::indexTask)
                 }
                 Loaded(player, reply, voice)

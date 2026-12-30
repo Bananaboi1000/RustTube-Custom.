@@ -7,7 +7,9 @@ import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
+import android.os.PowerManager
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableFloatStateOf
@@ -26,6 +28,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsMediaSource
@@ -35,6 +38,10 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionToken
+import coil3.imageLoader
+import coil3.request.ImageRequest
+import coil3.request.allowHardware
+import coil3.toBitmap
 import com.google.common.util.concurrent.ListenableFuture
 import java.io.IOException
 import kotlin.math.abs
@@ -65,6 +72,12 @@ object Playing {
         private set
     var problem by mutableStateOf<String?>(null)
         private set
+    /** What the button says. For a moment another app can have the sound, and it still wants to. */
+    var wantsToPlay by mutableStateOf(false)
+        private set
+    var hasComments by mutableStateOf(false)
+    /** A comment that isn't sent yet. */
+    var draft by mutableStateOf("")
     /** Large, and not in the small bar. */
     var isOpen by mutableStateOf(false)
     var isFull by mutableStateOf(false)
@@ -120,7 +133,17 @@ object Playing {
     private var loading: Job? = null
     private var lineLoading: Job? = null
     private var startAt: Double? = null
-    private var hasRenewed = false
+    /** Where the server refused the addresses last, and how often in a row new ones did not help. */
+    private var renewedAt = -100.0
+    private var renewals = 0
+    /** Someone paused it, so it must not start by itself after loading. */
+    private var staysPaused = false
+    private var prepared: String? = null
+    /** What played since the player was opened, so that two videos don't take turns. */
+    private val played = mutableSetOf<String>()
+    private var opened = 0L
+    /** Keeps the phone awake between two videos, when there is no sound that does. */
+    private lateinit var bridge: PowerManager.WakeLock
     private var savedAt = 0.0
 
     private class History(val addresses: HistoryAddresses, val play: String, var from: Double) {
@@ -140,6 +163,7 @@ object Playing {
             .setSeekForwardIncrementMs(10_000)
             .build()
         player.addListener(Ear)
+        bridge = this.context.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "RustTube:next").apply { setReferenceCounted(false) }
         Sponsor.seek = ::seek
         scope.launch {
             while (isActive) {
@@ -153,6 +177,7 @@ object Playing {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             Playing.isPlaying = isPlaying
             if (isPlaying) {
+                bridge.release()
                 hasEnded = false
                 startHistory()
             } else {
@@ -163,9 +188,14 @@ object Playing {
         }
 
         override fun onPlaybackStateChanged(state: Int) {
-            isWaiting = state == MediaPlayer.STATE_BUFFERING
+            // Idle is what `stop` leaves behind, while the next video loads already.
+            if (state != MediaPlayer.STATE_IDLE) isWaiting = state == MediaPlayer.STATE_BUFFERING
             if (state == MediaPlayer.STATE_READY) learnLength()
             if (state == MediaPlayer.STATE_ENDED && item != null && problem == null) finish()
+        }
+
+        override fun onPlayWhenReadyChanged(plays: Boolean, reason: Int) {
+            wantsToPlay = plays
         }
 
         override fun onVideoSizeChanged(size: VideoSize) {
@@ -188,11 +218,15 @@ object Playing {
     fun open(new: Item, then: List<Item> = emptyList(), isLarge: Boolean = true) {
         if (new.id == item?.id) {
             isOpen = isLarge || isOpen
+            queue = then.ifEmpty { queue.filter { it.id != new.id } }
             if (problem != null) retry() else if (hasEnded) toggle()
             return
         }
         leave()
         item = new
+        played += new.id
+        opened = System.currentTimeMillis()
+        wantsToPlay = true
         queue = then.ifEmpty { queue.filter { it.id != new.id } }
         if (isLarge) isOpen = true
         startAt = Places.start(new)
@@ -201,9 +235,10 @@ object Playing {
         speed = Settings.usualSpeed
         player.setPlaybackSpeed(speed)
         connect()
-        askAccount(new)
+        askHistory(new)
         Sponsor.open(if (new.live) null else new.id)
         load(new)
+        if (Settings.color == "video") scope.launch { picture(new)?.let(Colors::follow) }
         if (Settings.showsDislikes) {
             scope.launch {
                 val found = YouTube.votes(new.id)
@@ -227,12 +262,32 @@ object Playing {
         if (page != null) return
         pageProblem = null
         try {
-            page = YouTube.page(video)
+            val new = YouTube.page(video)
+            page = new
+            fill(new)
         } catch (stop: CancellationException) {
             throw stop
         } catch (failed: Exception) {
             pageProblem = failed.message
         }
+    }
+
+    fun retryPage() {
+        val item = item ?: return
+        scope.launch { loadPage(item.id) }
+    }
+
+    /** A link brings no title, and the lists of an account no channel. The page knows both. */
+    private fun fill(page: Watch) {
+        val old = item ?: return
+        val hasChannel = old.channel?.id != null && old.channel.avatar != null
+        item = old.copy(title = old.title.ifEmpty { page.title.orEmpty() }, channel = if (hasChannel) old.channel else page.channel ?: old.channel)
+        askStanding()
+    }
+
+    private suspend fun picture(of: Item): Bitmap? {
+        val request = ImageRequest.Builder(context).data(of.thumbnail ?: return null).size(320, 180).allowHardware(false).build()
+        return context.imageLoader.execute(request).image?.toBitmap()?.takeIf { item?.id == of.id }
     }
 
     private suspend fun loadVideo(video: String) {
@@ -241,7 +296,7 @@ object Playing {
             loaded = new
             isLive = new.player.live
             length = new.player.seconds
-            heights = new.player.video.map { it.height }.distinct().sortedDescending()
+            heights = new.player.video.map { it.size }.distinct().sortedDescending()
             captions = new.player.captions
             ways = buildList {
                 if (!new.player.live && new.player.video.isNotEmpty() && new.player.audio != null) add(Source.STREAMS)
@@ -253,9 +308,17 @@ object Playing {
         } catch (stop: CancellationException) {
             throw stop
         } catch (failed: Exception) {
-            isWaiting = false
-            problem = failed.message
+            fail(failed.message)
         }
+    }
+
+    private fun fail(words: String?) {
+        isWaiting = false
+        problem = words
+        // Otherwise the buttons of Android would start the video before this one.
+        player.stop()
+        player.clearMediaItems()
+        bridge.release()
     }
 
     private fun tryNextWay() {
@@ -263,21 +326,20 @@ object Playing {
         val loaded = loaded ?: return
         val way = ways.firstOrNull()
         if (way == null) {
-            isWaiting = false
-            problem = said("This video can't be played right now.")
+            fail(said("This video can't be played right now."))
             return
         }
         ways = ways.drop(1)
         player.setMediaSource(source(way, item, loaded), startAt?.takeIf { !isLive }?.let { (it * 1000).toLong() } ?: C.TIME_UNSET)
         startAt = null
         player.prepare()
-        player.play()
+        player.playWhenReady = !staysPaused
     }
 
     private fun source(way: Source, item: Item, loaded: Loaded): MediaSource {
         val web = DefaultHttpDataSource.Factory().setUserAgent(YouTube.AGENT).setAllowCrossProtocolRedirects(true)
         val about = MediaMetadata.Builder()
-            .setTitle(item.title)
+            .setTitle(item.title.ifEmpty { loaded.player.title.orEmpty() })
             .setArtist(item.channel?.name)
             .setArtworkUri(item.thumbnail?.let(Uri::parse))
             .setIsPlayable(true)
@@ -294,35 +356,59 @@ object Playing {
 
     private fun tryAgain(error: PlaybackException) {
         val item = item ?: return
-        startAt = seconds.takeIf { it > 1 && !isLive }
-        // Without the internet no other way helps.
+        // A live video was paused for longer than YouTube keeps it.
+        if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
+            player.seekToDefaultPosition()
+            player.prepare()
+            return
+        }
+        if (startAt == null) startAt = seconds.takeIf { it > 1 && !isLive }
         val isOffline = error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
             error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
+        val isRefused = generateSequence<Throwable>(error) { it.cause }.any {
+            it is HttpDataSource.InvalidResponseCodeException && it.responseCode in 400..499 || it is Problem.Refused && it.status in 400..499
+        }
+        if (!isOffline && !isRefused) return tryNextWay()
+        renewals = if (abs(seconds - renewedAt) > 3) 1 else renewals + 1
+        renewedAt = seconds
         when {
-            isOffline -> {
-                isWaiting = false
-                problem = said("No connection to YouTube. Check your internet and try again.")
-            }
-            // The addresses only work for some hours. New ones, once.
-            seconds > 60 && !hasRenewed -> {
-                hasRenewed = true
+            renewals > 3 -> if (isOffline) fail(said("No connection to YouTube. Check your internet and try again.")) else tryNextWay()
+            // For some videos the addresses only work for a few seconds, for the others some hours.
+            isRefused -> {
                 YouTube.forget(item.id)
                 load(item)
             }
-            else -> tryNextWay()
+            // Often it is back a moment later. No other way would help, and the good one must not be used up.
+            else -> {
+                isWaiting = true
+                loading?.cancel()
+                loading = scope.launch {
+                    delay(2000L * renewals)
+                    // Someone can have jumped meanwhile.
+                    startAt?.let { player.seekTo((it * 1000).toLong()) }
+                    startAt = null
+                    player.prepare()
+                    player.playWhenReady = !staysPaused
+                }
+            }
         }
     }
 
     fun retry() {
         val item = item ?: return
         if (seconds > 0 && !isLive) startAt = seconds
+        staysPaused = false
+        wantsToPlay = true
+        renewals = 0
         YouTube.forget(item.id)
         load(item)
     }
 
     fun close() {
-        leave()
+        leave(closes = true)
         item = null
+        played.clear()
+        bridge.release()
         isOpen = false
         isFull = false
         queue = emptyList()
@@ -331,14 +417,15 @@ object Playing {
         session = null
     }
 
-    private fun leave() {
+    /** The old video stays in the player until the next one is there. Without any Android would take the app out of the background. */
+    private fun leave(closes: Boolean = false) {
         keepPlace()
         report(isLast = true)
         loading?.cancel()
         lineLoading?.cancel()
         Sponsor.open(null)
         player.stop()
-        player.clearMediaItems()
+        if (closes) player.clearMediaItems()
         page = null
         pageProblem = null
         problem = null
@@ -353,7 +440,11 @@ object Playing {
         isWaiting = false
         hasEnded = false
         hasPicture = false
-        hasRenewed = false
+        renewedAt = -100.0
+        renewals = 0
+        staysPaused = false
+        hasComments = false
+        draft = ""
         isHeld = false
         loops = false
         heights = emptyList()
@@ -385,10 +476,19 @@ object Playing {
             keepPlace()
         }
         report(isLast = false)
+        prepareNext()
         if (sleepsAt > 0 && System.currentTimeMillis() > sleepsAt) {
             sleepsAt = 0
             player.pause()
         }
+    }
+
+    /** Asked for shortly before the end, so that it starts without a wait. */
+    private fun prepareNext() {
+        if (length < 40 || length - seconds > 25 || loops || sleepsAt == -1L) return
+        val next = next?.takeIf { it.id != prepared && (queue.isNotEmpty() || Settings.autoplays) } ?: return
+        prepared = next.id
+        YouTube.prepare(next.id)
     }
 
     private fun learnLength() {
@@ -414,19 +514,23 @@ object Playing {
             return
         }
         val next = next ?: return
-        if (queue.isNotEmpty() || Settings.autoplays) open(next, queue.drop(1), isLarge = false)
+        if (queue.isNotEmpty() || Settings.autoplays) {
+            bridge.acquire(30_000)
+            open(next, queue.drop(1), isLarge = false)
+        }
     }
 
-    val next: Item? get() = queue.firstOrNull() ?: page?.next?.items?.firstOrNull { it.kind == Kind.VIDEO && it.id != item?.id }
+    val next: Item? get() = queue.firstOrNull() ?: page?.next?.items?.firstOrNull { it.kind == Kind.VIDEO && it.id !in played }
 
     fun playNext() {
         next?.let { open(it, queue.drop(1), isLarge = false) }
     }
 
     fun add(new: Item, isFirst: Boolean) {
+        if (new.id == item?.id) return
+        if (item == null) return open(new, isLarge = false)
         val others = queue.filter { it.id != new.id }
         queue = if (isFirst) listOf(new) + others else others + new
-        if (item == null) open(new)
     }
 
     fun remove(old: Item) {
@@ -442,6 +546,11 @@ object Playing {
                 seek(0.0)
                 player.play()
             }
+            // Still loading
+            player.playbackState == MediaPlayer.STATE_IDLE -> {
+                staysPaused = !staysPaused
+                wantsToPlay = !staysPaused
+            }
             player.playWhenReady -> player.pause()
             else -> player.play()
         }
@@ -449,10 +558,11 @@ object Playing {
 
     fun seek(to: Double) {
         if (isLive || item == null) return
-        val time = to.coerceIn(0.0, (length - 0.2).coerceAtLeast(0.0))
+        // While it loads nobody knows how long it is.
+        val time = if (length > 0) to.coerceIn(0.0, (length - 0.2).coerceAtLeast(0.0)) else to.coerceAtLeast(0.0)
         hasEnded = false
         seconds = time
-        if (loaded == null || player.mediaItemCount == 0) startAt = time else player.seekTo((time * 1000).toLong())
+        if (loaded == null || startAt != null || player.playbackState == MediaPlayer.STATE_IDLE) startAt = time else player.seekTo((time * 1000).toLong())
     }
 
     fun choose(speed: Float) {
@@ -476,12 +586,16 @@ object Playing {
     }
 
     private fun applyLimit() {
-        val most = if (limit == 0) Int.MAX_VALUE else heights.filter { it <= limit }.maxOrNull() ?: heights.minOrNull() ?: limit
-        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-            .setMaxVideoSize(Int.MAX_VALUE, most)
-            // Whoever chose a height wants to see it, and not only allow it.
-            .setMinVideoSize(0, if (limit == 0) 0 else most)
-            .build()
+        val streams = loaded?.player?.video.orEmpty()
+        val best = if (limit == 0) null else streams.filter { it.size <= limit }.maxByOrNull { it.size } ?: streams.minByOrNull { it.size }
+        val wish = player.trackSelectionParameters.buildUpon()
+        when {
+            limit == 0 -> wish.clearVideoSizeConstraints().setMinVideoSize(0, 0).setViewportSizeToPhysicalDisplaySize(true)
+            // Whoever chose a height wants to see it, also when the screen has fewer lines.
+            best != null -> wish.setMaxVideoSize(best.width, best.height).setMinVideoSize(best.width, best.height).clearViewportSizeConstraints()
+            else -> wish.setMaxVideoSize(limit * 16 / 9, limit * 16 / 9).setMinVideoSize(0, 0)
+        }
+        player.trackSelectionParameters = wish.build()
     }
 
     fun choose(new: Caption?) {
@@ -497,16 +611,49 @@ object Playing {
 
     // The account
 
-    private fun askAccount(new: Item) {
-        if (!Account.isSignedIn) return
+    /** Only with a history: without one YouTube doesn't get to know what is open. */
+    private fun askHistory(new: Item) {
+        if (!Account.isSignedIn || !Settings.keepsHistory) return
+        val asking = scope.async { keyOrNull()?.let { YouTube.historyAddresses(new.id, it) } }
+        this.asking = asking
+        scope.launch {
+            // It knows to the second where the account stopped, maybe in another app.
+            val place = asking.await()?.start ?: return@launch
+            val here = maxOf(startAt ?: 0.0, seconds)
+            // Later it would only be a surprise.
+            val isEarly = System.currentTimeMillis() - opened < 10_000
+            if (item?.id != new.id || !Settings.goesOn || isLive || !isEarly || place <= 15 || abs(place - here) <= 10) return@launch
+            if (place > here || !Places.isFresh(new.id)) if (length <= 0 || place < length * 0.95) seek(place)
+        }
+    }
+
+    private fun askStanding() {
+        val asked = item ?: return
+        if (!Account.isSignedIn || standing != null) return
         val round = Account.round
         scope.launch {
             val key = keyOrNull() ?: return@launch
-            // Without a history YouTube doesn't get to know which video is open.
-            val found = YouTube.standing(if (Settings.keepsHistory) new.id else null, new.channel?.id, key)
-            if (item?.id == new.id && round == Account.round && standing == null) standing = found
+            val found = YouTube.standing(if (Settings.keepsHistory) asked.id else null, asked.channel?.id, key)
+            // No answer must not lock the buttons.
+            if (item?.id == asked.id && round == Account.round && standing == null) standing = found ?: Standing()
         }
-        if (Settings.keepsHistory) asking = scope.async { keyOrNull()?.let { YouTube.historyAddresses(new.id, it) } }
+    }
+
+    private var round = -1
+
+    /** Someone signed in or out while a video is open. */
+    fun accountChanged() {
+        val isFirst = round == -1
+        if (round == Account.round) return
+        round = Account.round
+        if (isFirst) return
+        standing = null
+        history = null
+        asking = null
+        val item = item ?: return
+        askHistory(item)
+        if (page != null) askStanding()
+        if (isPlaying) startHistory()
     }
 
     private suspend fun keyOrNull(): String? = try {
@@ -517,10 +664,13 @@ object Playing {
 
     fun think(opinion: String) = change(Standing(standing?.subscribed, opinion)) { item, key -> YouTube.like(item.id, opinion, key) }
 
-    fun subscribe(isOn: Boolean) = change(Standing(isOn, standing?.opinion)) { item, key ->
-        val channel = item.channel ?: page?.channel ?: return@change
-        YouTube.subscribe(channel.id ?: return@change, isOn, key)
-        Subscribed.changed(channel, isOn)
+    fun subscribe(isOn: Boolean) {
+        val channel = item?.channel ?: return
+        val id = channel.id ?: return
+        change(Standing(isOn, standing?.opinion)) { _, key ->
+            YouTube.subscribe(id, isOn, key)
+            Subscribed.changed(channel, isOn)
+        }
     }
 
     private fun change(new: Standing, work: suspend (Item, String) -> Unit) {

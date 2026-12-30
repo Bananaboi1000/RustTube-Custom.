@@ -8,8 +8,8 @@ Unofficial. Not connected to YouTube or Google.
 
 | Device | Needs | Get it |
 | --- | --- | --- |
-| **iPhone and iPad** | iOS 18 or newer | [Install](#install) |
-| **Android** | | in work, not ready yet |
+| **iPhone and iPad** | iOS 18 or newer | [Install](#iphone-and-ipad) |
+| **Android** | Android 8 or newer | [Install](#android) |
 | **Apple TV** | tvOS 18 or newer | [RustTube TV](https://github.com/TrapNewz/RustTube-TV) |
 
 > **Early version.** Expect bugs, and please [report them](https://github.com/TrapNewz/RustTube-Mobile/issues).
@@ -22,7 +22,7 @@ Unofficial. Not connected to YouTube or Google.
 
 ## What it does
 
-This is about the iPhone app. The Android app starts smaller and gets there step by step.
+This is about the iPhone app. The Android app is new and starts smaller: no Shorts tab, folders, time mix or second captions yet. It can play up to 3× as fast.
 
 - **Your YouTube:** recommendations, subscriptions with the pictures of your channels, playlists, Watch later, likes and history. Or no account at all
 - **Keeps playing** with the screen off, or above other apps (PiP)
@@ -39,9 +39,11 @@ There are no downloads. [What else is planned](docs/FEATURES.md)
 
 ## Install
 
-For iPhone and iPad with iOS 18 or newer. It is not in the App Store, so it has to be sideloaded.
+### iPhone and iPad
 
-### Feather
+For iOS 18 or newer. It is not in the App Store, so it has to be sideloaded.
+
+**Feather**
 
 1. In Feather, open **Sources** and add this repo:
 
@@ -53,10 +55,17 @@ For iPhone and iPad with iOS 18 or newer. It is not in the App Store, so it has 
 
 You don't need a tweak. [RustTube Extra](https://github.com/TrapNewz/RustTube-Extra) is for YouTube's own app.
 
-### Other tools
+**Other tools**
 
 - **AltStore or SideStore:** add the same address as a source.
 - **Anything else:** download `RustTube.ipa` from the [releases](https://github.com/TrapNewz/RustTube-Mobile/releases). It is not signed, your tool does that.
+
+### Android
+
+1. Download `RustTube.apk` from the [Android release](https://github.com/TrapNewz/RustTube-Mobile/releases/tag/android) with your phone.
+2. Open it. Android asks once whether your browser may install apps: allow it.
+
+The app looks once a day for a newer version and tells you. To open YouTube links with it: Android's settings, Apps, RustTube, "Open by default".
 
 ## Build it yourself
 
@@ -69,9 +78,21 @@ xcodegen
 open RustTube.xcodeproj
 ```
 
-The core alone builds and tests on any computer: `cargo test`. It is in `core`, the iPhone app in `app`.
+The Android app needs the Android SDK with an NDK, on any computer:
+
+```bash
+cd android
+./core.sh
+./gradlew :app:assembleRelease
+```
+
+The core alone builds and tests on any computer: `cargo test`. It is in `core`, the iPhone app in `app`, the Android app in `android`.
 
 How it works and why it is made this way: [docs/DESIGN.md](docs/DESIGN.md).
+
+## Help
+
+Testers and contributors are welcome, also without writing code: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Thanks
 

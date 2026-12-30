@@ -251,6 +251,9 @@ object Places {
         return seconds.takeIf { (share(of) ?: 0.0) < 0.95 && it > 15 }
     }
 
+    /** Just watched here, so this phone knows better than the account. */
+    fun isFresh(video: String) = all[video]?.let { System.currentTimeMillis() - it.whenLeft < 300_000 } ?: false
+
     fun keep(item: Item, seconds: Double, length: Double) {
         if (!Settings.goesOn || length <= 60 || seconds <= 15) return
         val new = all + (item.id to Place(item, seconds, length, System.currentTimeMillis()))
@@ -263,10 +266,15 @@ object Places {
         write()
     }
 
-    fun forgetAccount() = clear()
-
     private fun write() {
         val now = all
-        disk.launch { runCatching { file.writeText(json.encodeToString(now)) } }
+        disk.launch {
+            // First beside it: the phone can end the app at any moment, and half a file is none.
+            runCatching {
+                val new = File(file.path + ".new")
+                new.writeText(json.encodeToString(now))
+                new.renameTo(file)
+            }
+        }
     }
 }

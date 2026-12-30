@@ -22,6 +22,14 @@ sealed interface Place {
 class Page(val place: Place?) {
     val list = ListModel()
     val scroll = LazyGridState()
+
+    // What Search shows
+    var words by mutableStateOf("")
+    var asked by mutableStateOf("")
+
+    /** Someone wants to see only this channel of their subscriptions. */
+    var channel by mutableStateOf<Channel?>(null)
+    val single = ListModel()
 }
 
 object Router {
@@ -69,6 +77,7 @@ object Router {
                 val place = page.place
                 place is Place.Mine || place is Place.OfPlaylist
             }
+            all[0].channel = null
         }
         pages.getValue(Tab.SUBSCRIPTIONS)[0].list.clear()
     }

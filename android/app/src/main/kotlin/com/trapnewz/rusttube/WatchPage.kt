@@ -4,7 +4,6 @@ package com.trapnewz.rusttube
 
 import android.app.Activity
 import android.content.Context
-import android.content.Intent
 import android.media.AudioManager
 import android.provider.Settings.System as PhoneSettings
 import androidx.activity.compose.BackHandler
@@ -83,6 +82,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -156,7 +156,7 @@ fun PlayerLayer(below: Dp) = BoxWithConstraints(Modifier.fillMaxSize()) {
         if (!fills && open > 0.02f) {
             Box(Modifier.fillMaxWidth().height(roof * open).background(Color.Black))
             Row(Modifier.padding(top = roof).alpha(open * open)) {
-                Box(Modifier.width(large).padding(top = large * 9f / 16f)) { AboutVideo(item, hasNext = !isBeside) }
+                Box(Modifier.width(large).padding(top = large * 9f / 16f)) { key(item.id) { AboutVideo(item, hasNext = !isBeside) } }
                 if (isBeside) NextVideos(PaddingValues(start = 8.dp, end = 16.dp, top = 16.dp, bottom = 40.dp))
             }
         }
@@ -268,7 +268,7 @@ private fun SmallBar(modifier: Modifier) = Box(modifier.fillMaxWidth()) {
             Text(title(), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
             Playing.item?.channel?.let { Text(it.name, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
         }
-        IconButton({ Playing.toggle() }) { Icon(playIcon(), said(if (Playing.isPlaying) "Pause" else "Play")) }
+        IconButton({ Playing.toggle() }) { Icon(playIcon(), said(if (Playing.wantsToPlay) "Pause" else "Play")) }
         IconButton({ Playing.close() }) { Icon(Icons.Rounded.Close, said("Close")) }
     }
     if (Playing.length > 0) {
@@ -278,7 +278,7 @@ private fun SmallBar(modifier: Modifier) = Box(modifier.fillMaxWidth()) {
 
 private fun title() = Playing.item?.title?.ifEmpty { null } ?: Playing.page?.title.orEmpty()
 
-private fun playIcon() = if (Playing.hasEnded) Icons.Rounded.Replay else if (Playing.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow
+private fun playIcon() = if (Playing.hasEnded || Playing.problem != null) Icons.Rounded.Replay else if (Playing.wantsToPlay) Icons.Rounded.Pause else Icons.Rounded.PlayArrow
 
 // Over the video
 
@@ -329,7 +329,7 @@ private fun BoxScope.Controls(fills: Boolean) {
         )
     }
     AnimatedVisibility(isShown || problem != null, Modifier.fillMaxSize(), enter = fadeIn(), exit = fadeOut()) {
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.6f), Color.Black.copy(alpha = 0.25f), Color.Black.copy(alpha = 0.7f)))).padding(if (fills) 16.dp else 0.dp)) {
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(if (problem != null) List(2) { Color.Black.copy(alpha = 0.8f) } else listOf(Color.Black.copy(alpha = 0.6f), Color.Black.copy(alpha = 0.25f), Color.Black.copy(alpha = 0.7f)))).padding(if (fills) 16.dp else 0.dp)) {
             Row(Modifier.align(Alignment.TopStart).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Round(Icons.Rounded.KeyboardArrowDown, "Make small") {
                     Playing.isFull = false
@@ -343,7 +343,10 @@ private fun BoxScope.Controls(fills: Boolean) {
             if (problem != null) {
                 Column(Modifier.align(Alignment.Center).padding(horizontal = 40.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(problem, color = Color.White, textAlign = TextAlign.Center, maxLines = 4, style = MaterialTheme.typography.bodyMedium)
-                    Pill(said("Try again"), isStrong = true) { Playing.retry() }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Pill(said("Try again"), isStrong = true) { Playing.retry() }
+                        if (Playing.next != null) Pill(said("Next"), Icons.Rounded.SkipNext) { Playing.playNext() }
+                    }
                 }
             } else {
                 Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -359,7 +362,7 @@ private fun BoxScope.Controls(fills: Boolean) {
                         contentAlignment = Alignment.Center,
                     ) {
                         if (Playing.isWaiting) CircularProgressIndicator(Modifier.size(30.dp), MaterialTheme.colorScheme.onPrimary)
-                        else Icon(playIcon(), said(if (Playing.isPlaying) "Pause" else "Play"), Modifier.size(34.dp), MaterialTheme.colorScheme.onPrimary)
+                        else Icon(playIcon(), said(if (Playing.wantsToPlay) "Pause" else "Play"), Modifier.size(34.dp), MaterialTheme.colorScheme.onPrimary)
                     }
                     Round(Icons.Rounded.Forward10, "Forward 10 seconds") {
                         touched++
@@ -489,7 +492,6 @@ private fun PlayerSettings(close: () -> Unit) = ModalBottomSheet(close) {
 @Composable
 private fun AboutVideo(item: Item, hasNext: Boolean) {
     val page = Playing.page
-    var hasComments by remember(item.id) { mutableStateOf(false) }
     var isUnfolded by remember(item.id) { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
@@ -514,8 +516,7 @@ private fun AboutVideo(item: Item, hasNext: Boolean) {
                     item {
                         Pill(said("Share"), Icons.Rounded.Share) {
                             // The address of the video and nothing else: no code that tells who shared it.
-                            val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "https://youtu.be/${item.id}")
-                            context.startActivity(Intent.createChooser(send, null))
+                            context.share("https://youtu.be/${item.id}")
                         }
                     }
                 }
@@ -536,7 +537,7 @@ private fun AboutVideo(item: Item, hasNext: Boolean) {
             if (page?.comments != null) {
                 item {
                     Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(colors.surfaceContainer).clickable { hasComments = true }.padding(16.dp),
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(colors.surfaceContainer).clickable { Playing.hasComments = true }.padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(said("Comments"), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
@@ -553,10 +554,10 @@ private fun AboutVideo(item: Item, hasNext: Boolean) {
             if (hasNext) nextVideos()
         }
         // It takes the place of the page and never lies over the video.
-        AnimatedVisibility(hasComments, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
-            page?.comments?.let { CommentsPanel(item, it) { hasComments = false } }
+        AnimatedVisibility(Playing.hasComments, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
+            page?.comments?.let { CommentsPanel(item, it) { Playing.hasComments = false } }
         }
-        BackHandler(hasComments && Playing.isOpen) { hasComments = false }
+        BackHandler(Playing.hasComments && Playing.isOpen && !Playing.isFull) { Playing.hasComments = false }
     }
 }
 
@@ -578,7 +579,12 @@ private fun androidx.compose.foundation.lazy.LazyListScope.nextVideos() {
     val problem = Playing.pageProblem
     when {
         page != null -> items(page.next.items.filter { !(Settings.hidesShorts && it.kind == Kind.SHORT) }, { "next ${it.kind} ${it.id}" }) { SmallCard(it, emptyList()) }
-        problem != null -> item { Text(problem, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        problem != null -> item {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(problem, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Pill(said("Try again")) { Playing.retryPage() }
+            }
+        }
         else -> item { Loader() }
     }
 }
@@ -706,7 +712,8 @@ private fun CommentRow(comment: Comment, size: Dp) {
 @Composable
 private fun Writing(video: Item, add: (Comment) -> Unit) {
     val scope = rememberCoroutineScope()
-    var text by remember { mutableStateOf("") }
+    // Turning the phone must not throw away what someone wrote.
+    var text by Playing::draft
     var isSending by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
     val floor = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()

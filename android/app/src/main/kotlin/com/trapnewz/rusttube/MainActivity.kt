@@ -67,6 +67,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
@@ -115,7 +116,8 @@ class MainActivity : ComponentActivity() {
             Themed(this) {
                 Main()
                 val (isFull, isPlaying, isOpen) = Triple(Playing.isFull, Playing.isPlaying, Playing.isOpen)
-                LaunchedEffect(isFull) { turn(isFull) }
+                // The next video can be a tall one, and a phone can be unfolded.
+                LaunchedEffect(isFull, Playing.ratio >= 1, LocalConfiguration.current.smallestScreenWidthDp) { turn(isFull) }
                 LaunchedEffect(isPlaying, isOpen, Playing.ratio, Settings.opensPip) {
                     if (isPlaying && isOpen) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                     if (hasPip) runCatching { setPictureInPictureParams(pipParams()) }
@@ -128,7 +130,8 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        if (savedInstanceState == null) open(intent)
+        // From the list of open apps it comes with the old link again.
+        if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) open(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -254,6 +257,7 @@ private fun Main() {
     }
     DisposableEffect(Account.round) {
         if (!Account.isSignedIn) Router.forgetAccount()
+        Playing.accountChanged()
         onDispose {}
     }
 

@@ -126,7 +126,6 @@ object Account {
         saved = null
         Vault.delete()
         HomeStore.forgetSaved()
-        Places.forgetAccount()
         Subscribed.clear()
         round++
         state = State.SignedOut

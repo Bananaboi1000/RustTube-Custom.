@@ -72,6 +72,8 @@ object Sponsor {
     /** Whoever goes back into a skipped part wants to see it. */
     private val done = mutableSetOf<Part>()
     private var last = 0.0
+    /** Someone brought back a part at the start. That is no new start. */
+    private var returns = false
     private var reading: Job? = null
     private var hiding: Job? = null
 
@@ -92,6 +94,7 @@ object Sponsor {
         video = new
         done.clear()
         last = 0.0
+        returns = false
         read()
     }
 
@@ -109,7 +112,10 @@ object Sponsor {
     fun pass(seconds: Double) {
         if (parts.isEmpty()) return
         // From the start again, by looping or by hand: every part counts again.
-        if (seconds < 1.5 && last > seconds + 5) done.clear()
+        if (seconds < 1.5) {
+            if (last > seconds + 5 && !returns) done.clear()
+            returns = false
+        }
         last = seconds
         val here = parts.firstOrNull { seconds >= it.start && seconds < it.end - 0.5 && it !in done && way(it.kind) in setOf(Way.SKIP, Way.ASK) }
         when {
@@ -124,6 +130,7 @@ object Sponsor {
         val offer = offer ?: return
         if (offer.isSkipped) {
             show(null)
+            returns = offer.part.start < 1.5
             seek(offer.part.start)
         } else {
             skip(offer.part)

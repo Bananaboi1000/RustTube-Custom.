@@ -217,7 +217,18 @@ data class Caption(val url: String, val language: String, val name: String, val 
 data class Line(val start: Double, val end: Double, val words: String)
 
 @Serializable
-data class Stream(val itag: Int, val url: String, val height: Int = 0, val fps: Int = 0, val label: String? = null, val index: List<Long> = emptyList())
+data class Stream(
+    val itag: Int,
+    val url: String,
+    val width: Int = 0,
+    val height: Int = 0,
+    val fps: Int = 0,
+    val label: String? = null,
+    val index: List<Long> = emptyList(),
+) {
+    /** The number in "1080p". For a tall video that is its width. */
+    val size get() = if (width > 0) minOf(width, height) else height
+}
 
 @Serializable
 data class Voice(val id: String, val language: String, val name: String)

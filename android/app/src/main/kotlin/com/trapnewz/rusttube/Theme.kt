@@ -3,6 +3,7 @@
 package com.trapnewz.rusttube
 
 import android.content.Context
+import android.graphics.Bitmap
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
@@ -27,6 +28,7 @@ import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.graphics.scale
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -39,6 +41,14 @@ object Colors {
 
     /** The color of the video someone watches. */
     var video by mutableStateOf("#4285f4")
+
+    /** Takes the color that suits the picture of a video best. */
+    fun follow(picture: Bitmap) {
+        val small = picture.scale(96, 54)
+        val pixels = IntArray(96 * 54).also { small.getPixels(it, 0, 96, 0, 0, 96, 54) }
+        val bytes = ByteArray(pixels.size * 4) { at -> (pixels[at / 4] shr intArrayOf(16, 8, 0, 24)[at % 4]).toByte() }
+        Core.text("seed", bytes)?.let { video = it }
+    }
 
     fun choices(isBlack: Boolean, video: String): List<Choice> {
         val wish = fields("color" to "blue", "custom" to "#00897b", "video" to video, "black" to isBlack)

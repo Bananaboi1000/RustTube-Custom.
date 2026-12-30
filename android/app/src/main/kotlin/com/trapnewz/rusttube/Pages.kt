@@ -36,7 +36,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -116,8 +115,8 @@ private var searches: List<String>
 
 @Composable
 private fun SearchPage(page: Page, room: PaddingValues) {
-    var words by rememberSaveable { mutableStateOf("") }
-    var asked by rememberSaveable { mutableStateOf("") }
+    var words by page::words
+    var asked by page::asked
     var isTyping by remember { mutableStateOf(false) }
     var suggestions by remember { mutableStateOf<List<String>>(emptyList()) }
     var recent by remember { mutableStateOf(searches) }
@@ -207,9 +206,8 @@ private fun SearchPage(page: Page, room: PaddingValues) {
 @Composable
 private fun MinePage(page: Page, name: String, title: String, isStart: Boolean, room: PaddingValues) {
     val isSignedIn = Account.isSignedIn
-    /** Someone wants to see only this channel. */
-    var channel by remember { mutableStateOf<Channel?>(null) }
-    val single = remember { ListModel() }
+    var channel by page::channel
+    val single = page.single
     val isPlaylist = { item: Item -> item.kind == Kind.PLAYLIST }
 
     fun load(keeps: Boolean = false) {
@@ -220,8 +218,10 @@ private fun MinePage(page: Page, name: String, title: String, isStart: Boolean, 
     fun loadSingle(of: Channel, keeps: Boolean = false) = single.load(keeps) { YouTube.channel(of.id ?: throw Problem.Unreadable()).named(of) }
 
     LaunchedEffect(isSignedIn, Account.round) {
-        channel = null
-        if (!isSignedIn) page.list.clear() else if (page.list.feed.isEmpty) load() else if (name == "subscriptions") Subscribed.load()
+        if (!isSignedIn) {
+            channel = null
+            page.list.clear()
+        } else if (page.list.feed.isEmpty) load() else if (name == "subscriptions") Subscribed.load()
     }
     val only = channel
     FeedList(

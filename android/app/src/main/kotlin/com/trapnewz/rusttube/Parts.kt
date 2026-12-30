@@ -2,6 +2,7 @@
 
 package com.trapnewz.rusttube
 
+import android.content.Context
 import android.content.Intent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -71,7 +72,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -273,10 +273,16 @@ private fun Touchable(item: Item, all: List<Item>, modifier: Modifier = Modifier
             entry("Share", Icons.Rounded.Share) {
                 // The address and nothing else: no code that tells who shared it.
                 val address = if (item.isVideo) "https://youtu.be/${item.id}" else "https://www.youtube.com/playlist?list=${item.id}"
-                context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, address), null))
+                context.share(address)
             }
         }
     }
+}
+
+/** Not as if someone left the app: that would open PiP on older phones. */
+fun Context.share(address: String) {
+    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, address)
+    startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NO_USER_ACTION))
 }
 
 @Composable
@@ -423,4 +429,4 @@ fun NameOf(channel: Channel) = Row(horizontalArrangement = Arrangement.spacedBy(
 fun Gap(size: Dp) = Spacer(Modifier.size(size))
 
 @Composable
-fun Crab(size: Dp) = androidx.compose.foundation.Image(painterResource(R.drawable.crab), null, Modifier.size(size))
+fun Crab(size: Dp) = AsyncImage(R.drawable.crab, null, Modifier.size(size))
