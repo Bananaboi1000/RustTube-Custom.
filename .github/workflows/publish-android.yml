@@ -30,7 +30,7 @@ jobs:
           version=$(sed -nE 's/^ *versionName = "(.*)"/\1/p' android/app/build.gradle.kts)
           # Only a build of exactly these files counts. A pull request that was merged unchanged
           # has the same ones, so main doesn't have to be built again first.
-          source=$(./tools/source.sh)
+          source=$(./tools/source.sh android)
           from() { unzip -p files/RustTube.apk assets/source.txt 2> /dev/null || true; }
           mkdir -p files
           gh release download test-build --pattern RustTube.apk --dir files --clobber || true

@@ -31,7 +31,7 @@ jobs:
           about() { python3 -c 'import plistlib, sys, zipfile; print(plistlib.loads(zipfile.ZipFile(sys.argv[1]).read("Payload/RustTube.app/Info.plist"))[sys.argv[2]])' files/RustTube.ipa "$1" 2> /dev/null || true; }
           # Only a build of exactly these files counts. A pull request that was merged unchanged
           # has the same ones, so main doesn't have to be built again first.
-          source=$(./tools/source.sh)
+          source=$(./tools/source.sh iphone)
           mkdir -p files
           gh release download test-build --pattern RustTube.ipa --dir files --clobber || true
           if [ "$(about RustTubeSource)" != "$source" ]; then

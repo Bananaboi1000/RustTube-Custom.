@@ -92,7 +92,7 @@ jobs:
           mkdir -p build/ipa/Payload
           cp -R build/phone/Build/Products/Release-iphoneos/RustTube.app build/ipa/Payload/
           # Which files it was made from, for the Publish button. The same after a merge.
-          plutil -replace RustTubeSource -string "$(./tools/source.sh)" build/ipa/Payload/RustTube.app/Info.plist
+          plutil -replace RustTubeSource -string "$(./tools/source.sh iphone)" build/ipa/Payload/RustTube.app/Info.plist
           (cd build/ipa && zip -qry ../RustTube.ipa Payload)
           ls -lh build/RustTube.ipa
 
