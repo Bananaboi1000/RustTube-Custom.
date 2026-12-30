@@ -75,6 +75,8 @@ final class Sponsor {
     /// Whoever goes back into a skipped part wants to see it.
     @ObservationIgnored private var done: [Part] = []
     @ObservationIgnored private var last = 0.0
+    /// Someone brought back a part at the start. That is no new start.
+    @ObservationIgnored private var returns = false
     @ObservationIgnored private var reading: Task<Void, Never>?
     @ObservationIgnored private var hiding: Task<Void, Never>?
 
@@ -122,7 +124,7 @@ final class Sponsor {
     /// Another video, or none anymore.
     func open(_ video: String?) {
         self.video = video
-        (done, last) = ([], 0)
+        (done, last, returns) = ([], 0, false)
         parts = []
         read()
     }
@@ -143,7 +145,10 @@ final class Sponsor {
     func pass(_ seconds: Double) {
         guard !parts.isEmpty else { return }
         // From the start again, by looping or by hand: every part counts again.
-        if seconds < 1.5, last > seconds + 5 { done = [] }
+        if seconds < 1.5 {
+            if last > seconds + 5, !returns { done = [] }
+            returns = false
+        }
         last = seconds
         let here = parts.first { part in
             seconds >= part.start && seconds < part.end - 0.5 && !done.contains(part) && [.skip, .ask].contains(way(of: part.kind))
@@ -160,6 +165,7 @@ final class Sponsor {
         guard let offer else { return }
         if offer.isSkipped {
             show(nil)
+            returns = offer.part.start < 1.5
             seek(offer.part.start)
         } else {
             skip(offer.part)

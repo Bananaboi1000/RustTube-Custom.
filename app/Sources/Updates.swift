@@ -28,8 +28,8 @@ final class Updates {
     }
 
     static let mine = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
-    static let page = URL(string: "https://github.com/TrapNewz/RustTube-iOS/releases/tag/feather")
-    private static let list = URL(string: "https://raw.githubusercontent.com/TrapNewz/RustTube-Extra/main/feather.json")
+    static let page = URL(string: "https://github.com/TrapNewz/RustTube-Mobile/releases/tag/feather")
+    private static let list = URL(string: "https://raw.githubusercontent.com/TrapNewz/RustTube-Mobile/main/feather.json")
 
     func check() async {
         guard state != .asking, let list = Self.list else { return }

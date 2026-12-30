@@ -433,7 +433,7 @@ struct AboutPage: View {
                 Explained(name: "RustTube \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")", words: "Unofficial. Not connected to YouTube or Google.")
             }
             Rows(title: "On GitHub") {
-                link("RustTube", "This app. Open source, GPL-3.0", "https://github.com/TrapNewz/RustTube-iOS")
+                link("RustTube", "This app. Open source, GPL-3.0", "https://github.com/TrapNewz/RustTube-Mobile")
                 link("RustTube Extra", "A tweak for YouTube's own app. RustTube doesn't need it.", "https://github.com/TrapNewz/RustTube-Extra")
             }
             Rows(title: "Thanks to") {

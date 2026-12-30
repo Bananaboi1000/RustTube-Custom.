@@ -72,7 +72,7 @@ private struct TalkSheet: View {
     @Environment(\.palette) private var palette
     @Environment(\.isGlass) private var isGlass
 
-    private var found: [Line] { wanted.isEmpty ? lines : lines.filter { $0.words.localizedStandardContains(wanted) } }
+    private var found: [Line] { wanted.isEmpty ? lines : lines.filter { $0.words.replacingOccurrences(of: "\n", with: " ").localizedStandardContains(wanted) } }
 
     var body: some View {
         VStack(spacing: 12) {

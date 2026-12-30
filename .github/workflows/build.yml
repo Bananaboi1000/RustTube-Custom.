@@ -1,4 +1,4 @@
-# Tests the core, builds the app, takes pictures of it and packs an IPA. The IPA
+# Tests the core, builds the iPhone app, takes pictures of it and packs an IPA. The IPA
 # is not signed: AltStore, SideStore, FastSign and others do that.
 name: Build
 
@@ -92,7 +92,7 @@ jobs:
           mkdir -p build/ipa/Payload
           cp -R build/phone/Build/Products/Release-iphoneos/RustTube.app build/ipa/Payload/
           # Which files it was made from, for the Publish button. The same after a merge.
-          plutil -replace RustTubeSource -string "$(git rev-parse 'HEAD^{tree}')" build/ipa/Payload/RustTube.app/Info.plist
+          plutil -replace RustTubeSource -string "$(./tools/source.sh iphone)" build/ipa/Payload/RustTube.app/Info.plist
           (cd build/ipa && zip -qry ../RustTube.ipa Payload)
           ls -lh build/RustTube.ipa
 

@@ -220,7 +220,8 @@ struct Loader: View {
     var body: some View {
         TimelineView(.animation(paused: Motion.isOff)) { time in
             Canvas { canvas, area in
-                let beat = time.date.timeIntervalSince(start) / 0.65
+                // The clock can be set back while it turns.
+                let beat = max(time.date.timeIntervalSince(start) / 0.65, 0)
                 let step = Int(beat)
                 let part = Self.spring((beat - Double(step)) * 0.65)
                 let from = Self.shapes[step % Self.shapes.count]
@@ -319,6 +320,8 @@ struct WavyBar: View {
     /// Called while it moves, and with nothing at the end.
     var dragged: (Double?) -> Void = { _ in }
     @State private var finger: Double?
+    /// Also ends when iOS takes the finger away, which `onEnded` doesn't hear of.
+    @GestureState private var isTouched = false
 
     struct Mark: Equatable {
         var start: Double
@@ -334,6 +337,7 @@ struct WavyBar: View {
                 .contentShape(Rectangle())
                 .gesture(
                     DragGesture(minimumDistance: 0)
+                        .updating($isTouched) { _, isTouched, _ in isTouched = true }
                         .onChanged { touch in
                             let place = min(max(touch.location.x / max(area.size.width, 1), 0), 1)
                             finger = place
@@ -348,6 +352,11 @@ struct WavyBar: View {
                 )
         }
         .frame(height: 32)
+        .onChange(of: isTouched) { _, isOn in
+            guard !isOn, finger != nil else { return }
+            finger = nil
+            dragged(nil)
+        }
         .sensoryFeedback(.selection, trigger: finger == nil)
         .accessibilityElement()
         .accessibilityLabel("Position")

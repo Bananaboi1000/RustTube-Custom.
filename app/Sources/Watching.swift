@@ -188,7 +188,7 @@ struct WatchingPage: View {
         .row(palette)
     }
 
-    private func height(_ height: Int) -> String { height == 0 ? said("Automatic") : String(localized: "Up to \(height)p") }
+    private func height(_ height: Int) -> String { height == 0 ? said("Automatic") : said("Up to %lldp").replacingOccurrences(of: "%lld", with: String(height)) }
 
     private func toggle(_ name: String, _ words: String, _ isOn: Binding<Bool>) -> some View {
         Toggle(isOn: isOn) { Explained(name: name, words: words) }.toggleStyle(MaterialSwitch()).row(palette)

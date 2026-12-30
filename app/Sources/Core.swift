@@ -221,10 +221,14 @@ struct Pause: Codable, Hashable, Sendable {
 struct Stream: Codable, Hashable, Sendable {
     var itag: Int
     var url: String
+    var width: Int
     var height: Int
     var fps: Int
     var label: String?
     var index: [Int]
+
+    /// The number in "1080p". For a tall video that is its width.
+    var size: Int { width > 0 ? min(width, height) : height }
 }
 
 /// A language a video can be heard in.

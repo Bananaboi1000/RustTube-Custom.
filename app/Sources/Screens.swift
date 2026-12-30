@@ -136,6 +136,7 @@ struct HomeScreen: View {
             store.open(nil)
             store.load()
             Places.shared.askYouTube()
+            PlayerModel.shared.accountChanged()
         }
     }
 
@@ -514,7 +515,7 @@ struct ChannelScreen: View {
         isSubscribed = nil
         guard account.isSignedIn, let id = channel.id, let key = try? await account.key() else { return }
         let found = await YouTube.shared.standing(nil, channel: id, key: key)
-        if !Task.isCancelled { withAnimation(Motion.effect) { isSubscribed = found?.subscribed ?? false } }
+        if !Task.isCancelled { withAnimation(Motion.effect) { isSubscribed = found?.subscribed } }
     }
 
     private func subscribe(_ on: Bool) {

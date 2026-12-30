@@ -21,8 +21,9 @@ struct WatchScreen: View {
     @Environment(\.isGlass) private var isGlass
 
     private let small: CGFloat = 64
-    /// An unfolded iPhone or an iPad: there is room for more than the video.
-    private var isLarge: Bool { min(size.width, size.height) >= 560 }
+    /// An unfolded iPhone or an iPad: there is room for more than the video. A small window on
+    /// an iPad counts, too, because it doesn't turn along.
+    private var isLarge: Bool { min(size.width, size.height) >= 560 || UIDevice.current.userInterfaceIdiom == .pad }
     /// The video fills the screen.
     private var isWide: Bool { isLarge ? model.fillsScreen : size.width > size.height }
     /// What comes next stands beside the video.
@@ -124,7 +125,7 @@ struct WatchScreen: View {
             guard isLarge != Turning.isLarge else { return }
             Turning.isLarge = isLarge
             // Full screen stays full screen.
-            model.fillsScreen = isLarge && model.isOpen && old.width > old.height && min(old.width, old.height) < 560
+            model.fillsScreen = isLarge && UIDevice.current.userInterfaceIdiom == .phone && model.isOpen && old.width > old.height && min(old.width, old.height) < 560
             Turning.follow(model.isOpen)
         }
         .onChange(of: model.isOpen) { _, open in
@@ -407,6 +408,7 @@ private struct Controls: View {
     @State private var levelBefore = 0.0
     /// Goes back by itself, also when iOS interrupts the touch.
     @GestureState private var isHolding = false
+    @GestureState private var isSliding = false
     @Environment(\.palette) private var palette
 
     /// A double tap on one side, and how many seconds came together there.
@@ -471,6 +473,8 @@ private struct Controls: View {
             model.hold(false)
         }
         .onChange(of: isHolding) { model.hold(isHolding) }
+        // Also when iOS takes the finger away, which `onEnded` doesn't hear of.
+        .onChange(of: isSliding) { if !isSliding, level != nil { withAnimation(Motion.effect) { level = nil } } }
         .onChange(of: model.isPlaying) { hideLater() }
     }
 
@@ -546,6 +550,7 @@ private struct Controls: View {
     /// In full screen: up and down on the left for brightness, on the right for volume.
     private func slide(_ isVolume: Bool) -> some Gesture {
         DragGesture(minimumDistance: 16, coordinateSpace: .global)
+            .updating($isSliding) { _, isSliding, _ in isSliding = true }
             .onChanged { touch in
                 guard abs(touch.translation.height) > abs(touch.translation.width), !model.isHeld else { return }
                 if level == nil { levelBefore = isVolume ? Volume.now : UIScreen.main.brightness }
@@ -576,9 +581,12 @@ private struct Controls: View {
             if let problem = model.problem {
                 VStack(spacing: 14) {
                     Text(said(problem)).font(.words).multilineTextAlignment(.center).lineLimit(4)
-                    Button("Try again") { model.retry() }.buttonStyle(MaterialButton(look: .filled))
+                    HStack(spacing: 10) {
+                        Button("Try again") { model.retry() }.buttonStyle(MaterialButton(look: .filled))
+                        if let next = model.next { Button("Play the next video") { model.playNext() }.buttonStyle(MaterialButton()).accessibilityHint(next.title) }
+                    }
                 }
-                .padding(.horizontal, 48)
+                .padding(.horizontal, 24)
             } else if !model.isWaiting {
                 HStack(spacing: 28) {
                     round("gobackward.10", "Back 10 seconds") { model.skip(-10) }
@@ -609,7 +617,7 @@ private struct Controls: View {
             Menu {
                 Picker("Quality", selection: Binding(get: { model.limit }, set: { model.choose($0) })) {
                     Text("Automatic").tag(Int?.none)
-                    ForEach(model.heights, id: \.self) { Text("\($0)p").tag(Int?.some($0)) }
+                    ForEach(model.heights, id: \.self) { Text(verbatim: "\($0)p").tag(Int?.some($0)) }
                 }
                 .pickerStyle(.menu)
                 Picker("Speed", selection: Binding(get: { model.speed }, set: { model.choose(speed: $0) })) {
@@ -790,6 +798,7 @@ private struct WatchPage: View {
                         ForEach(page.next.blocks.flatMap(\.items).filter { !features.hides($0) && !(hidesShorts && $0.kind == .short) }) { item in SmallCard(item: item) }
                     } else if let problem = model.pageProblem {
                         Text(said(problem)).font(.words).foregroundStyle(palette[.onSurfaceVariant])
+                        Button("Try again") { model.retryPage() }.buttonStyle(MaterialButton())
                     } else {
                         Loader().frame(maxWidth: .infinity).padding(24)
                     }
@@ -892,8 +901,8 @@ private struct ChannelLine: View {
                 Button(isSubscribed ? "Subscribed" : "Subscribe") { model.subscribe(!isSubscribed) }
                     .buttonStyle(MaterialButton(look: isSubscribed ? .tonal : .filled))
                     // Better nothing for a moment than something wrong
-                    .opacity(model.standing == nil ? 0 : 1)
-                    .disabled(model.standing == nil)
+                    .opacity(model.standing?.subscribed == nil ? 0 : 1)
+                    .disabled(model.standing?.subscribed == nil)
                     .sensoryFeedback(.success, trigger: isSubscribed)
             }
         }

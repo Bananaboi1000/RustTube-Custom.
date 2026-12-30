@@ -2,6 +2,19 @@
 
 The button "Publish" on GitHub shows the part of the current version.
 
+## 0.3.5
+
+- Suggestions are back while you type a search
+- Goes on by itself after a call or an alarm
+- The next video also starts when the phone is locked
+- Autoplay no longer jumps back and forth between two videos
+- Tall videos and Shorts are as sharp as the quality you chose
+- "Try again" and Play work after the internet was gone, also for Shorts and the page below a video
+- A live video can run all night, and goes on live after a pause
+- SponsorBlock: a part at the very start can be brought back
+- Small windows on the iPad, hidden words in Chinese and Japanese, and about 10 more
+- Looks for updates in the app's own place on GitHub
+
 ## 0.3.4
 
 - SponsorBlock is built in: turn it on under You > Watching. RustTube no longer needs the tweak

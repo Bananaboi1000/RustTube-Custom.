@@ -14,10 +14,10 @@ pub const SCHEME: &str = "rusttube";
 /// Little to load for the first picture, and still good to look at.
 const START: u64 = 480;
 
-/// The list of qualities. `tallest` keeps out what is larger than wanted.
+/// The list of qualities. `tallest` keeps out what is larger than wanted, by [`Stream::size`].
 pub fn master(player: &Player, tallest: Option<u64>) -> Option<String> {
     let sound = player.audio.as_ref()?;
-    let fits = |s: &&Stream| tallest.is_none_or(|t| s.height <= t);
+    let fits = |s: &&Stream| tallest.is_none_or(|t| s.size() <= t);
     let mut videos: Vec<&Stream> = player.video.iter().filter(fits).collect();
     if videos.is_empty() {
         videos.extend(player.video.last());
@@ -25,7 +25,7 @@ pub fn master(player: &Player, tallest: Option<u64>) -> Option<String> {
     // The player starts with the first one, and gets sharper by itself. The app loads
     // the index of the same one early, see `first` in YouTube.swift.
     // Without one that small it is the smallest there is.
-    let first = videos.iter().position(|s| s.height <= START);
+    let first = videos.iter().position(|s| s.size() <= START);
     if let Some(first) = first.or(videos.len().checked_sub(1)) {
         let stream = videos.remove(first);
         videos.insert(0, stream);

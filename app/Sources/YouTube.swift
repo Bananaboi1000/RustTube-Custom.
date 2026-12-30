@@ -59,6 +59,17 @@ enum Problem: LocalizedError {
         case .youtube(let words): said(words)
         }
     }
+
+    /// Whether only the internet is gone, whatever Apple's player wraps around it.
+    static func isOffline(_ error: Error?) -> Bool {
+        var next = error as NSError?
+        while let now = next {
+            let codes = [NSURLErrorNotConnectedToInternet, NSURLErrorNetworkConnectionLost, NSURLErrorTimedOut, NSURLErrorCannotConnectToHost, NSURLErrorCannotFindHost]
+            if now.domain == NSURLErrorDomain, codes.contains(now.code) { return true }
+            next = now.userInfo[NSUnderlyingErrorKey] as? NSError
+        }
+        return false
+    }
 }
 
 /// What the phone gets for one video: the core's reading, and the reply itself
@@ -192,7 +203,7 @@ actor YouTube {
     }
 
     /// The one the player starts with, see `START` in core/src/hls.rs.
-    private func first(of player: Player) -> Stream? { player.video.first { $0.height <= 480 } ?? player.video.last }
+    private func first(of player: Player) -> Stream? { player.video.first { $0.size <= 480 } ?? player.video.last }
 
     /// Part of a file.
     func bytes(of address: String, from first: Int, to last: Int) async throws -> Data {
