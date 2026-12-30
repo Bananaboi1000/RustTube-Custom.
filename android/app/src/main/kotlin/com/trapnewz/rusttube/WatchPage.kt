@@ -8,6 +8,7 @@ import android.content.Intent
 import android.media.AudioManager
 import android.provider.Settings.System as PhoneSettings
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -187,7 +188,7 @@ private fun VideoPicture() = PlayerSurface(Playing.player, Modifier.aspectRatio(
 private fun Modifier.pull(fills: Boolean, onPull: (Float) -> Unit, onEnd: (Float) -> Unit): Modifier {
     val pulled by rememberUpdatedState(onPull)
     val ended by rememberUpdatedState(onEnd)
-    val context = LocalContext.current
+    val context = LocalActivity.current ?: LocalContext.current
     return pointerInput(fills) {
         val speeds = androidx.compose.ui.input.pointer.util.VelocityTracker()
         var side = 0
@@ -335,7 +336,7 @@ private fun BoxScope.Controls(fills: Boolean) {
                     Playing.isOpen = false
                 }
                 Text(if (fills) title() else "", Modifier.weight(1f), Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
-                val activity = LocalContext.current as? MainActivity
+                val activity = LocalActivity.current as? MainActivity
                 if (activity?.hasPip == true) Round(Icons.Rounded.PictureInPictureAlt, "PiP") { activity.enterPip() }
                 Round(Icons.Rounded.SettingsIcon, "Playback settings") { hasSettings = true }
             }

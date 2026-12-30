@@ -92,7 +92,7 @@ jobs:
           mkdir -p build/ipa/Payload
           cp -R build/phone/Build/Products/Release-iphoneos/RustTube.app build/ipa/Payload/
           # Which files it was made from, for the Publish button. The same after a merge.
-          plutil -replace RustTubeSource -string "$(git rev-parse 'HEAD^{tree}')" build/ipa/Payload/RustTube.app/Info.plist
+          plutil -replace RustTubeSource -string "$(./tools/source.sh)" build/ipa/Payload/RustTube.app/Info.plist
           (cd build/ipa && zip -qry ../RustTube.ipa Payload)
           ls -lh build/RustTube.ipa
 
@@ -140,7 +140,7 @@ jobs:
             base64 -d <<< "$ANDROID_KEY" > "$ANDROID_KEY_FILE"
           fi
           # Which files it was made from, for the Publish button. The same after a merge.
-          git rev-parse 'HEAD^{tree}' > android/app/src/main/assets/source.txt
+          ./tools/source.sh > android/app/src/main/assets/source.txt
           (cd android && ./gradlew --console=plain :app:lintRelease :app:testDebugUnitTest :app:assembleRelease)
           mkdir -p build
           cp android/app/build/outputs/apk/release/app-release.apk build/RustTube.apk

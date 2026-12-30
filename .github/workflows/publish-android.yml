@@ -1,0 +1,76 @@
+# Puts the newest APK into the public release for Android, and then its version into
+# android.json, which the app looks at. Only starts when someone presses "Run workflow".
+name: Publish Android
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish Android
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          set -euo pipefail
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)
+          version=$(sed -nE 's/^ *versionName = "(.*)"/\1/p' android/app/build.gradle.kts)
+          # Only a build of exactly these files counts. A pull request that was merged unchanged
+          # has the same ones, so main doesn't have to be built again first.
+          source=$(./tools/source.sh)
+          from() { unzip -p files/RustTube.apk assets/source.txt 2> /dev/null || true; }
+          mkdir -p files
+          gh release download test-build --pattern RustTube.apk --dir files --clobber || true
+          if [ "$(from)" != "$source" ]; then
+            run=$(gh api "repos/$GH_REPO/actions/workflows/build.yml/runs?head_sha=$GITHUB_SHA&event=push" --jq '.workflow_runs[0].id // empty')
+            if [ -n "$run" ]; then
+              id=$(gh api "repos/$GH_REPO/actions/runs/$run/artifacts" --jq '[.artifacts[] | select(.name == "RustTube.apk")][0].id // empty')
+              if [ -n "$id" ]; then gh api "repos/$GH_REPO/actions/artifacts/$id/zip" > files/RustTube.apk || true; fi
+            fi
+          fi
+          if [ "$(from)" != "$source" ] || ! "$tools/aapt2" dump badging files/RustTube.apk | grep -q "versionName='$version'"; then
+            echo "::error title=Not ready yet::RustTube $version for Android is not built yet. Nothing was changed. Try again when the build is done."
+            exit 1
+          fi
+          # Phones only take updates that are signed with the same key as before.
+          if "$tools/apksigner" verify --print-certs files/RustTube.apk | grep -q "Android Debug"; then
+            echo "::error title=The key is missing::This build is not signed with RustTube's own key (secret ANDROID_KEY). Nothing was changed."
+            exit 1
+          fi
+          news=$(awk -v wanted="## $version" '/^## / {on = ($0 == wanted); next} on' android/NEWS.md)
+          if [ -z "${news//[[:space:]]/}" ]; then
+            echo "android/NEWS.md says nothing about $version."
+            exit 1
+          fi
+          printf 'Test version for Android 8 and newer. Unofficial, not connected to YouTube or Google.\n\n**New in %s**\n%s\n' "$version" "$news" > notes.md
+          title="RustTube $version for Android (test version)"
+          if gh release view android > /dev/null 2>&1; then
+            # The source code GitHub offers there has to be the one of this version.
+            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/android" -f sha="$GITHUB_SHA" -F force=true > /dev/null || echo "::warning::The tag could not be moved."
+            gh release upload android files/RustTube.apk --clobber
+            gh release edit android --title "$title" --notes-file notes.md
+          else
+            gh release create android files/RustTube.apk --prerelease --target "$GITHUB_SHA" --title "$title" --notes-file notes.md
+          fi
+          # Last, so that nobody is told about a version that can't be loaded yet.
+          jq -n --arg version "$version" --arg news "$news" '{version: $version, news: $news}' > android.json
+          git add android.json
+          if ! git diff --cached --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -qm "Tell the Android app about $version"
+            git push -q origin HEAD:main || echo "::warning title=The list is old::The app is public, but android.json could not be changed."
+          fi
