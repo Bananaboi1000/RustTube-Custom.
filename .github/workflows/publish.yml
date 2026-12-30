@@ -1,6 +1,6 @@
-# Puts the newest build into the public release that Feather loads the app from. Only
-# starts when someone presses "Run workflow". The list for Feather is a file in
-# RustTube-Extra and comes after this, see tools/feather.py.
+# Puts the newest build into the public release that Feather loads the app from, and then
+# into feather.json, the list Feather and the app look at. Only starts when someone presses
+# "Run workflow".
 name: Publish
 
 on:
@@ -59,4 +59,13 @@ jobs:
             gh release edit feather --title "$title" --notes-file notes.md
           else
             gh release create feather files/RustTube.ipa --prerelease --target "$GITHUB_SHA" --title "$title" --notes-file notes.md
+          fi
+          # Last, so that nobody is told about a version that can't be loaded yet.
+          python3 tools/feather.py files/RustTube.ipa .
+          git add feather.json
+          if ! git diff --cached --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -qm "Offer RustTube $version in Feather"
+            git push -q origin HEAD:main || echo "::warning title=The list is old::The app is public, but feather.json could not be changed."
           fi

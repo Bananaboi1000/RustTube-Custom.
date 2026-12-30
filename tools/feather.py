@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Writes the source that Feather, AltStore and SideStore can add.
+"""Writes feather.json, the source that Feather, AltStore and SideStore can add.
 
-tools/feather.py <RustTube.ipa> <folder of RustTube-Extra> "<what is new>"
+tools/feather.py <RustTube.ipa> <folder> [<what is new>]
 
-The IPA itself belongs into the release with the tag `feather`. The list and the icon
-are normal files in RustTube-Extra, so the link to add in Feather always stays the same.
+The Publish button does this by itself and puts the file into this repository. People who
+added RustTube before 0.3.5 have the one in RustTube-Extra, so that gets the same file.
+Without words of its own it takes the first lines about this version from NEWS.md.
 """
 import json
 import plistlib
-import shutil
 import sys
 import zipfile
 from datetime import datetime, timezone
@@ -16,16 +16,21 @@ from pathlib import Path
 
 HOME = "https://github.com/TrapNewz/RustTube-iOS"
 IPA = f"{HOME}/releases/download/feather/RustTube.ipa"
-ICON = "https://raw.githubusercontent.com/TrapNewz/RustTube-Extra/main/feather-icon.png"
+ICON = "https://raw.githubusercontent.com/TrapNewz/RustTube-iOS/main/app/Assets.xcassets/AppIcon.appiconset/light.png"
 
-ipa, out, news = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
+ipa, out = Path(sys.argv[1]), Path(sys.argv[2])
 with zipfile.ZipFile(ipa) as archive:
     name = next(n for n in archive.namelist() if n.count("/") == 2 and n.endswith(".app/Info.plist"))
     about = plistlib.loads(archive.read(name))
 
 out.mkdir(parents=True, exist_ok=True)
-icons = Path(__file__).parent.parent / "app/Assets.xcassets/AppIcon.appiconset"
-shutil.copy(icons / "light.png", out / "feather-icon.png")
+if len(sys.argv) > 3:
+    news = sys.argv[3]
+else:
+    parts = (Path(__file__).parent.parent / "NEWS.md").read_text(encoding="utf-8").split("\n## ")
+    part = next(p for p in parts if p.split("\n", 1)[0].strip() == about["CFBundleShortVersionString"])
+    lines = [line for line in part.splitlines() if line.startswith("- ")]
+    news = "\n".join(lines[:8] + (["- And more"] if len(lines) > 8 else []))
 
 version = {
     "version": about["CFBundleShortVersionString"],
