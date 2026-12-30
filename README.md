@@ -40,7 +40,7 @@ Needs iOS 18 or newer. Apple does not allow apps like this in the App Store, so 
 1. In Feather, open **Sources** and add this repo:
 
    ```
-   https://raw.githubusercontent.com/TrapNewz/RustTube-Extra/main/feather.json
+   https://raw.githubusercontent.com/TrapNewz/RustTube-iOS/main/feather.json
    ```
 
 2. Get RustTube from it, sign and install. New versions show up there by themselves.

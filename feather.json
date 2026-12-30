@@ -1,0 +1,42 @@
+{
+  "name": "RustTube",
+  "identifier": "com.trapnewz.rusttube.source",
+  "subtitle": "Test versions of RustTube",
+  "iconURL": "https://raw.githubusercontent.com/TrapNewz/RustTube-iOS/main/app/Assets.xcassets/AppIcon.appiconset/light.png",
+  "website": "https://github.com/TrapNewz/RustTube-iOS",
+  "tintColor": "#e5482d",
+  "apps": [
+    {
+      "name": "RustTube",
+      "bundleIdentifier": "com.trapnewz.rusttube",
+      "developerName": "TrapNewz",
+      "subtitle": "A fast video app, open source",
+      "localizedDescription": "Watches YouTube videos without ads, with a queue, captions and background play. Free and open source. A test version, not connected to YouTube or Google.",
+      "iconURL": "https://raw.githubusercontent.com/TrapNewz/RustTube-iOS/main/app/Assets.xcassets/AppIcon.appiconset/light.png",
+      "tintColor": "#e5482d",
+      "category": "entertainment",
+      "screenshotURLs": [],
+      "versions": [
+        {
+          "version": "0.3.4",
+          "buildVersion": "8",
+          "date": "2026-12-30T00:15:20Z",
+          "localizedDescription": "SponsorBlock is built in, turn it on under You > Watching. Your channels with their pictures, playlists, Watch later and liked videos. Comments stay below the video. Black theme, new app icons, French and Chinese, better on iPads, and many bugs fixed. The tweak is no longer needed.",
+          "downloadURL": "https://github.com/TrapNewz/RustTube-iOS/releases/download/feather/RustTube.ipa",
+          "size": 3032135,
+          "minOSVersion": "18.0"
+        }
+      ],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {}
+      },
+      "version": "0.3.4",
+      "versionDate": "2026-12-30T00:15:20Z",
+      "versionDescription": "SponsorBlock is built in, turn it on under You > Watching. Your channels with their pictures, playlists, Watch later and liked videos. Comments stay below the video. Black theme, new app icons, French and Chinese, better on iPads, and many bugs fixed. The tweak is no longer needed.",
+      "downloadURL": "https://github.com/TrapNewz/RustTube-iOS/releases/download/feather/RustTube.ipa",
+      "size": 3032135
+    }
+  ],
+  "news": []
+}
