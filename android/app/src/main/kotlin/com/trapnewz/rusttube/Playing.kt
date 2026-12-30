@@ -18,6 +18,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
@@ -34,6 +35,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaController
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -765,6 +767,27 @@ private class CoreSource(private val web: DataSource, private val loaded: Loaded
     }
 }
 
+/** The player itself only knows one video. This is what the buttons of Android and of headphones press. */
+@androidx.annotation.OptIn(UnstableApi::class)
+private class WithNext(player: MediaPlayer) : ForwardingPlayer(player) {
+    override fun getAvailableCommands(): MediaPlayer.Commands =
+        super.getAvailableCommands().buildUpon().addAll(COMMAND_SEEK_TO_NEXT, COMMAND_SEEK_TO_NEXT_MEDIA_ITEM).build()
+
+    override fun isCommandAvailable(command: Int) = command in availableCommandsForNext || super.isCommandAvailable(command)
+
+    override fun hasNextMediaItem() = Playing.next != null
+
+    override fun seekToNext() = Playing.playNext()
+
+    override fun seekToNextMediaItem() = Playing.playNext()
+
+    override fun play() = if (Playing.problem != null || Playing.hasEnded) Playing.toggle() else super.play()
+
+    private companion object {
+        val availableCommandsForNext = setOf(COMMAND_SEEK_TO_NEXT, COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
+    }
+}
+
 /** Android shows its buttons for this, and lets the sound go on without the app. */
 @androidx.annotation.OptIn(UnstableApi::class)
 class PlayingService : MediaSessionService() {
@@ -772,8 +795,9 @@ class PlayingService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
+        setMediaNotificationProvider(DefaultMediaNotificationProvider(this).apply { setSmallIcon(R.drawable.icon_mono) })
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        session = MediaSession.Builder(this, Playing.player).setSessionActivity(open).build()
+        session = MediaSession.Builder(this, WithNext(Playing.player)).setSessionActivity(open).build()
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session

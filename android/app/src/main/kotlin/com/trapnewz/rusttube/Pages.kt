@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -143,7 +144,9 @@ private fun SearchPage(page: Page, room: PaddingValues) {
         delay(200)
         suggestions = YouTube.suggestions(words)
     }
-    val bar = @Composable {
+    val below = room.calculateBottomPadding()
+    // Always at the same place: whoever changes a search must not lose the keyboard when the results go away.
+    Column(Modifier.padding(top = room.calculateTopPadding())) {
         Row(
             Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp).fillMaxWidth().height(54.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(start = 18.dp, end = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
@@ -172,29 +175,28 @@ private fun SearchPage(page: Page, room: PaddingValues) {
                 }) { Icon(Icons.Rounded.Close, said("Empty the search")) }
             }
         }
-    }
-    if (asked.isNotEmpty() && !isTyping) {
-        FeedList(page.list, page.scroll, room, retry = { search(asked) }, refresh = { search(asked) }, more = { page.list.more("searchmore") }) { bar() }
-        return
-    }
-    androidx.compose.foundation.lazy.LazyColumn(contentPadding = room) {
-        item { bar() }
-        val proposals = if (words.isBlank()) recent else suggestions
-        items(proposals) { proposal ->
-            Row(
-                Modifier.fillMaxWidth().clickable { search(proposal) }.padding(horizontal = 24.dp, vertical = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(if (words.isBlank()) Icons.Rounded.History else Icons.Rounded.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(proposal, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
-            }
-        }
-        if (words.isBlank() && recent.isNotEmpty()) {
-            item {
-                Box(Modifier.padding(16.dp)) {
-                    Pill(said("Clear searches")) {
-                        recent = emptyList()
-                        searches = emptyList()
+        if (asked.isNotEmpty() && !isTyping) {
+            FeedList(page.list, page.scroll, PaddingValues(bottom = below), retry = { search(asked) }, refresh = { search(asked) }, more = { page.list.more("searchmore") }) {}
+        } else {
+            LazyColumn(contentPadding = PaddingValues(top = 14.dp, bottom = below)) {
+                val proposals = if (words.isBlank()) recent else suggestions
+                items(proposals) { proposal ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable { search(proposal) }.padding(horizontal = 24.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(if (words.isBlank()) Icons.Rounded.History else Icons.Rounded.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(proposal, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+                if (words.isBlank() && recent.isNotEmpty()) {
+                    item {
+                        Box(Modifier.padding(16.dp)) {
+                            Pill(said("Clear searches")) {
+                                recent = emptyList()
+                                searches = emptyList()
+                            }
+                        }
                     }
                 }
             }

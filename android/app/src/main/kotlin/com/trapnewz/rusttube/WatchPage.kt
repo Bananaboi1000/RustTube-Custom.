@@ -24,7 +24,6 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -174,7 +173,8 @@ fun PlayerLayer(below: Dp) = BoxWithConstraints(Modifier.fillMaxSize()) {
         ) {
             VideoPicture()
             if (!Playing.hasPicture) AsyncImage(item.thumbnail, null, Modifier.fillMaxSize())
-            if (open == 1f && !Playing.isInPip) Controls(fills) else if (!Playing.isInPip) Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { Playing.isOpen = true } })
+            // A video is dark in light mode, too, so its buttons always get the bright colors.
+            if (open == 1f && !Playing.isInPip) Themed(LocalContext.current, isDark = true) { Controls(fills) } else if (!Playing.isInPip) Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { Playing.isOpen = true } })
         }
     }
 }
@@ -283,7 +283,7 @@ private fun playIcon() = if (Playing.hasEnded || Playing.problem != null) Icons.
 // Over the video
 
 @Composable
-private fun BoxScope.Controls(fills: Boolean) {
+private fun Controls(fills: Boolean) = Box(Modifier.fillMaxSize()) {
     var isShown by remember { mutableStateOf(true) }
     /** Grows with every touch, so that they stay a while longer. */
     var touched by remember { mutableIntStateOf(0) }
