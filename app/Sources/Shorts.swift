@@ -37,6 +37,8 @@ final class ShortsModel {
     /// Grows when the list starts anew, so that late answers are dropped.
     @ObservationIgnored private var round = 0
     @ObservationIgnored private var watching: Set<AnyCancellable> = []
+    @ObservationIgnored private var failing: AnyCancellable?
+    var isSounding: Bool { player.timeControlStatus != .paused }
 
     private init() {
         surface.playerLayer.player = player
@@ -59,7 +61,6 @@ final class ShortsModel {
             MainActor.assumeIsolated {
                 guard let self, let length = self.player.currentItem?.duration.seconds, length.isFinite, length > 0 else { return }
                 self.share = min(time.seconds / length, 1)
-                if self.player.currentItem?.status == .failed { self.itemProblem = "This short can't be played right now." }
             }
         }
     }
@@ -145,6 +146,11 @@ final class ShortsModel {
             return
         }
         opened = new
+        // A failed one has no time that goes on, so nobody else would notice.
+        failing = new.item.publisher(for: \.status).receive(on: DispatchQueue.main).sink { [weak self] status in
+            guard let self, status == .failed, player.currentItem === new.item else { return }
+            itemProblem = "This short can't be played right now."
+        }
         player.replaceCurrentItem(with: new.item)
         askAccount()
         if isActive { go() }
@@ -168,8 +174,23 @@ final class ShortsModel {
     }
 
     func toggle() {
+        if itemProblem != nil { return retry() }
+        // iOS paused it, for example because the headphones were pulled out.
+        let hasStopped = !isPaused && player.currentItem != nil && player.timeControlStatus == .paused
+        if hasStopped { return go() }
         withAnimation(Motion.spatialFast) { isPaused.toggle() }
         if isPaused { player.pause() } else { go() }
+    }
+
+    func retry() {
+        guard let id = item?.id else { return }
+        Task {
+            await YouTube.shared.forget(id)
+            guard item?.id == id else { return }
+            leave()
+            item = nil
+            open(id)
+        }
     }
 
     private func leave() {
@@ -396,7 +417,13 @@ private struct ShortPage: View {
             .padding(.bottom, room - 8)
             if isCurrent {
                 if let problem = model.itemProblem {
-                    Text(said(problem)).font(.words).multilineTextAlignment(.center).padding(40).background(.black.opacity(0.6))
+                    // A tap tries again, like everywhere on a short.
+                    VStack(spacing: 14) {
+                        Text(said(problem)).font(.words).multilineTextAlignment(.center)
+                        Label("Try again", systemImage: "arrow.clockwise").font(.label)
+                    }
+                    .padding(40)
+                    .background(.black.opacity(0.6))
                 } else if !model.hasPicture {
                     Loader(size: 56)
                 }

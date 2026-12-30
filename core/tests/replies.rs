@@ -385,6 +385,22 @@ fn the_first_playlist_starts_with_a_small_picture_and_keeps_to_the_limit() {
 }
 
 #[test]
+fn a_tall_video_is_measured_by_its_width() {
+    let mut player = play(&streams(), false);
+    for stream in &mut player.video {
+        (stream.width, stream.height) = (stream.height, stream.width.max(stream.height * 16 / 9));
+    }
+    assert!(
+        player
+            .video
+            .iter()
+            .any(|s| s.height == 1920 && s.size() == 1080)
+    );
+    let small = hls::master(&player, Some(1080)).unwrap();
+    assert!(small.contains("RESOLUTION=1080x1920"));
+}
+
+#[test]
 fn a_subscribed_channel_has_its_picture() {
     let feed = list(&tile("UCsomeone", "CHANNEL"));
     let channel = feed.blocks[0].items[0].channel.as_ref().unwrap();

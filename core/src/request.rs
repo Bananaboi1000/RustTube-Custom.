@@ -222,7 +222,7 @@ pub fn request(ask: &Ask, place: &Place, key: Option<&str>) -> Option<Request> {
         Ask::SearchMore { token } => web("search", json!({ "continuation": token })),
         Ask::Suggest { query } => Some(Request {
             url: format!(
-                "https://suggestqueries-clients6.youtube.com/complete/search?client=firefox&ds=yt&hl={}&gl={}&q={}",
+                "https://suggestqueries-clients6.youtube.com/complete/search?client=youtube&ds=yt&hl={}&gl={}&q={}",
                 escaped(&place.language),
                 escaped(&place.country),
                 escaped(query)
@@ -456,7 +456,8 @@ fn escaped(text: &str) -> String {
     })
 }
 
-/// `["rust",["rust programming","rust game"],…]`
+/// `window.google.ac.h(["rust",[["rust programming",0,[512]],["rust game",0]],…])`. For other
+/// askers it was only the list, with the words directly in it.
 pub fn suggestions(reply: &[u8]) -> Vec<String> {
     // The server answers in Latin-1 for some languages.
     let latin: String;
@@ -466,12 +467,16 @@ pub fn suggestions(reply: &[u8]) -> Vec<String> {
         latin = reply.iter().map(|b| char::from(*b)).collect();
         latin.as_bytes()
     };
-    let Some(json) = crate::json::read(reply) else {
+    let ends = |b: u8| reply.iter().rposition(|c| *c == b);
+    let (Some(start), Some(end)) = (reply.iter().position(|c| *c == b'['), ends(b']')) else {
+        return Vec::new();
+    };
+    let Some(json) = crate::json::read(&reply[start..end.max(start) + 1]) else {
         return Vec::new();
     };
     json.list_at("1")
         .iter()
-        .filter_map(|s| s.text().map(str::to_owned))
+        .filter_map(|s| s.text().or_else(|| s.text_at("0")).map(str::to_owned))
         .collect()
 }
 
@@ -592,6 +597,9 @@ mod tests {
             ["rust", "ruby"]
         );
         assert_eq!(suggestions(b"[\"caf\",[\"caf\xe9\"]]"), ["café"]);
+        // What YouTube's own page gets
+        let own = br#"window.google.ac.h(["cat",[["cat tv",0,[512,433]],["cat\u0027s eye",0]],{"q":"x"}])"#;
+        assert_eq!(suggestions(own), ["cat tv", "cat's eye"]);
         assert!(suggestions(b"<html>").is_empty());
     }
 

@@ -21,6 +21,17 @@ pub struct Stream {
     pub size: u64,
 }
 
+impl Stream {
+    /// The number in "1080p". For a tall video that is its width.
+    pub fn size(&self) -> u64 {
+        if self.width > 0 {
+            self.width.min(self.height)
+        } else {
+            self.height
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Caption {
     pub url: String,

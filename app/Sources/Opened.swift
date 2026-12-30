@@ -53,6 +53,8 @@ enum Watched {
 final class Playlists: NSObject, AVAssetResourceLoaderDelegate, @unchecked Sendable {
     private let loaded: Loaded
     var limit: Int?
+    /// The server doesn't take the addresses anymore. Apple's player only hears that something went wrong.
+    var refused: (@Sendable () -> Void)?
 
     init(_ loaded: Loaded) { self.loaded = loaded }
 
@@ -81,8 +83,16 @@ final class Playlists: NSObject, AVAssetResourceLoaderDelegate, @unchecked Senda
             return Core.call(rt_master, Core.joined(Loaded.Phone(voice: loaded.voice, tallest: limit), loaded.reply))
         }
         let all = loaded.player.video + [loaded.player.audio].compactMap { $0 }
-        guard let stream = all.first(where: { $0.itag == itag }), let index = try? await YouTube.shared.index(of: stream)
-        else { return nil }
+        guard let stream = all.first(where: { $0.itag == itag }) else { return nil }
+        let index: Data
+        do {
+            index = try await YouTube.shared.index(of: stream)
+        } catch Problem.refused(400..<410) {
+            refused?()
+            return nil
+        } catch {
+            return nil
+        }
         return Core.call(rt_pieces, Core.joined(Loaded.Phone(voice: loaded.voice, itag: itag, reply: loaded.reply.count), loaded.reply, index))
     }
 }

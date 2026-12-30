@@ -102,6 +102,12 @@ final class PlayerModel: NSObject {
     @ObservationIgnored private var isExact = false
     /// Someone paused it, so it must not start by itself after loading again.
     @ObservationIgnored private var staysPaused = false
+    /// When the sound stopped, by whomever.
+    @ObservationIgnored private var pausedAt: Date?
+    /// A call or an alarm stopped it, not a person.
+    @ObservationIgnored private var wasInterrupted = false
+    /// Keeps the app awake between two videos, when there is no sound that does.
+    @ObservationIgnored private var bridge = UIBackgroundTaskIdentifier.invalid
     /// "Where was I?", kept here because the page is made anew when the phone turns.
     var recap: String?
     var isRecapClosed = false
@@ -205,6 +211,8 @@ final class PlayerModel: NSObject {
         staysPaused = false
         Task {
             await YouTube.shared.forget(item.id)
+            // Another one was opened meanwhile.
+            guard self.item?.id == item.id else { return }
             load(item)
         }
     }
@@ -218,12 +226,13 @@ final class PlayerModel: NSObject {
         (queue, before, endsWithQueue) = ([], [], false)
         Sponsor.shared.open(nil)
         set(.never)
+        letGo()
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         // Other apps may play again. iOS can take half a second for this, so nobody waits
         // for it, and a video that was opened meanwhile keeps its sound.
         Task {
             try? await Task.sleep(for: .milliseconds(600))
-            guard item == nil else { return }
+            guard item == nil, !ShortsModel.shared.isSounding else { return }
             Task.detached(priority: .utility) { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
         }
     }
@@ -248,6 +257,7 @@ final class PlayerModel: NSObject {
         (renewing, renewedAt, renewals, hadPicture) = (nil, -100, 0, false)
         (seconds, length, startAt, heights, ways) = (0, 0, nil, [], [])
         (isPlaying, isWaiting, hasEnded, isLive) = (false, false, false, false)
+        (pausedAt, wasInterrupted) = (nil, false)
     }
 
     private func load(_ item: Item) {
@@ -299,6 +309,7 @@ final class PlayerModel: NSObject {
             guard !Task.isCancelled, item?.id == id else { return }
             isWaiting = false
             problem = error.localizedDescription
+            letGo()
         }
     }
 
@@ -311,6 +322,12 @@ final class PlayerModel: NSObject {
         } catch {
             if !Task.isCancelled, item?.id == id { pageProblem = error.localizedDescription }
         }
+    }
+
+    func retryPage() {
+        guard let id = item?.id else { return }
+        pageProblem = nil
+        Task { await loadPage(id) }
     }
 
     /// A video from a short list arrives without a channel. The page knows it.
@@ -328,9 +345,18 @@ final class PlayerModel: NSObject {
         updateLockScreen()
     }
 
+    /// Someone signed in or out while the video is open.
+    func accountChanged() {
+        (standing, history, asking) = (nil, nil, nil)
+        guard let item, Account.shared.isSignedIn else { return }
+        askAccount(item.id)
+        if page != nil { learnStanding(item.id) }
+        if isPlaying { startHistory() }
+    }
+
     /// The page itself is asked for without the account, so it doesn't know this.
     private func learnStanding(_ id: String) {
-        guard Account.shared.isSignedIn, standing == nil else { return }
+        guard Account.shared.isSignedIn, standing?.subscribed == nil else { return }
         let channel = item?.channel?.id
         Task {
             var found: Standing?
@@ -338,7 +364,9 @@ final class PlayerModel: NSObject {
                 // Without a history YouTube doesn't get to know which video is open.
                 found = await YouTube.shared.standing(Account.shared.keepsHistory ? id : nil, channel: channel, key: key)
             }
-            if item?.id == id, standing == nil { withAnimation(Motion.effect) { standing = found ?? Standing() } }
+            guard item?.id == id, standing?.subscribed == nil else { return }
+            // Someone may have liked it already.
+            withAnimation(Motion.effect) { standing = Standing(subscribed: found?.subscribed, opinion: standing?.opinion ?? found?.opinion) }
         }
     }
 
@@ -380,7 +408,7 @@ final class PlayerModel: NSObject {
         note("knows the video")
         isLive = video.live
         length = video.seconds
-        heights = video.video.map(\.height)
+        heights = video.video.map(\.size).reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
         captions = video.captions
         (voices, voice, loadedVideo) = (video.voices, video.voice, loaded)
         // New addresses, but the same captions
@@ -396,6 +424,10 @@ final class PlayerModel: NSObject {
         let ours: Way? = video.live || video.video.isEmpty || video.audio == nil ? nil : .streams
         ways = [ours, theirs, simple].compactMap { $0 }
         playlists = Playlists(loaded)
+        let id = item?.id
+        playlists?.refused = { Task { @MainActor in
+            if PlayerModel.shared.item?.id == id { PlayerModel.shared.renew() }
+        } }
         tryNextWay()
     }
 
@@ -427,6 +459,7 @@ final class PlayerModel: NSObject {
         guard !ways.isEmpty else {
             isWaiting = false
             problem = problem ?? "This video can't be played right now."
+            letGo()
             return
         }
         let asset: AVURLAsset
@@ -443,7 +476,7 @@ final class PlayerModel: NSObject {
         let next = AVPlayerItem(asset: asset)
         next.audioTimePitchAlgorithm = .spectral
         speak(next)
-        if let limit { next.preferredMaximumResolution = CGSize(width: limit * 16 / 9, height: limit) }
+        if let limit { next.preferredMaximumResolution = CGSize(width: limit * 16 / 9, height: limit * 16 / 9) }
         watch(next)
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         try? AVAudioSession.sharedInstance().setActive(true)
@@ -462,13 +495,18 @@ final class PlayerModel: NSObject {
     /// Plays at the chosen speed. Every way to start goes through here.
     private func go() {
         (isQuiet, staysPaused) = (false, false)
+        // A live video goes on now, and not where it was minutes ago.
+        if isLive, let pausedAt, -pausedAt.timeIntervalSinceNow > 30, player.currentItem?.status == .readyToPlay { player.seek(to: .positiveInfinity) }
+        pausedAt = nil
         player.playImmediately(atRate: speed)
     }
 
     // MARK: Controls
 
     func toggle() {
-        if hasEnded {
+        if problem != nil {
+            retry()
+        } else if hasEnded {
             seek(to: 0)
             go()
         } else if player.timeControlStatus == .paused {
@@ -479,6 +517,8 @@ final class PlayerModel: NSObject {
     }
 
     func pause() {
+        // Whoever pauses now doesn't want the next video either.
+        if upNext != nil { stayHere() }
         staysPaused = true
         player.pause()
     }
@@ -569,7 +609,9 @@ final class PlayerModel: NSObject {
                 hasEnded = false
                 startHistory()
             }
+            if status == .playing { letGo() }
             if status == .paused {
+                if pausedAt == nil { pausedAt = Date() }
                 keepPlace(isLeaving: false)
                 // Whoever pauses here may go on in another app.
                 report(isLast: true)
@@ -602,8 +644,18 @@ final class PlayerModel: NSObject {
         }.store(in: &watching)
 
         let center = NotificationCenter.default
+        center.publisher(for: AVAudioSession.interruptionNotification).receive(on: DispatchQueue.main).sink { [weak self] message in
+            self?.wasDisturbed(message.userInfo ?? [:])
+        }.store(in: &watching)
+        center.publisher(for: AVAudioSession.routeChangeNotification).receive(on: DispatchQueue.main).sink { [weak self] message in
+            // Headphones were pulled out, and iOS paused. It must not go on aloud by itself.
+            let reason = message.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
+            if reason == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue, self?.item != nil { self?.staysPaused = true }
+        }.store(in: &watching)
         center.publisher(for: UIApplication.didEnterBackgroundNotification).sink { [weak self] _ in
             guard let self else { return }
+            // Nobody turns a phone they don't look at, and the sensors need power.
+            Turning.follow(false)
             report(isLast: true)
             keepPlace(isLeaving: true)
             // iOS stops a video nobody can see. Without a picture it is only
@@ -619,8 +671,35 @@ final class PlayerModel: NSObject {
         center.publisher(for: UIApplication.willEnterForegroundNotification).sink { [weak self] _ in
             guard let self else { return }
             surface.playerLayer.player = player
+            Turning.follow(item != nil && isOpen)
             Places.shared.askYouTube()
         }.store(in: &watching)
+    }
+
+    /// A call, an alarm or Siri. iOS pauses for it, but going on is up to the app.
+    private func wasDisturbed(_ info: [AnyHashable: Any]) {
+        guard item != nil, let kind = info[AVAudioSessionInterruptionTypeKey] as? UInt else { return }
+        if kind == AVAudioSession.InterruptionType.began.rawValue {
+            // The pause can be told before or after this.
+            let hasJustStopped = pausedAt.map { -$0.timeIntervalSinceNow < 1 } ?? false
+            wasInterrupted = !staysPaused && !hasEnded && (isPlaying || hasJustStopped)
+            staysPaused = true
+        } else {
+            let options = AVAudioSession.InterruptionOptions(rawValue: info[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
+            if wasInterrupted, options.contains(.shouldResume) { go() }
+            wasInterrupted = false
+        }
+    }
+
+    private func stayAwake() {
+        letGo()
+        bridge = UIApplication.shared.beginBackgroundTask { MainActor.assumeIsolated { PlayerModel.shared.letGo() } }
+    }
+
+    private func letGo() {
+        guard bridge != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(bridge)
+        bridge = .invalid
     }
 
     private func watch(_ new: AVPlayerItem) {
@@ -631,7 +710,7 @@ final class PlayerModel: NSObject {
             case .failed:
                 note("failed: \(new.error.map(String.init(describing:)) ?? "?")")
                 if Self.isRefusal(new.error) { renew() }
-                goOn()
+                goOn(after: new.error)
             case .readyToPlay:
                 let duration = new.duration.seconds
                 if duration.isFinite, duration > 0 { length = duration }
@@ -657,8 +736,9 @@ final class PlayerModel: NSObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] message in
                 self?.note("broke off: \(message.userInfo ?? [:])")
-                if Self.isRefusal(message.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error) { self?.renew() }
-                self?.goOn()
+                let error = message.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error
+                if Self.isRefusal(error) { self?.renew() }
+                self?.goOn(after: error)
             }
             .store(in: &watchingItem)
         NotificationCenter.default.publisher(for: AVPlayerItem.newErrorLogEntryNotification, object: new)
@@ -687,7 +767,7 @@ final class PlayerModel: NSObject {
     /// For some videos the addresses only work for a few seconds. New ones are asked for at
     /// once, while there is still something to play.
     private func renew() {
-        guard renewing == nil, let id = item?.id, !isLive, problem == nil else { return }
+        guard renewing == nil, let id = item?.id, problem == nil else { return }
         note("was refused, asks for new addresses")
         let chosen = voice?.id
         // Without sound iOS would freeze an app in the background.
@@ -702,8 +782,15 @@ final class PlayerModel: NSObject {
     }
 
     /// Plays on from the same second, with new addresses or in another way.
-    private func goOn() {
-        if seconds > 0 { startAt = seconds }
+    private func goOn(after error: Error?) {
+        if seconds > 0, !isLive { startAt = seconds }
+        // Without the internet no other way helps, and the good one must not be used up.
+        if renewing == nil, Problem.isOffline(error) {
+            isWaiting = false
+            problem = Problem.offline.localizedDescription
+            letGo()
+            return
+        }
         guard let renewing, let id = item?.id else { return tryNextWay() }
         self.renewing = nil
         renewals = abs(seconds - renewedAt) > 3 ? 1 : renewals + 1
@@ -715,6 +802,8 @@ final class PlayerModel: NSObject {
             defer { if time != .invalid { UIApplication.shared.endBackgroundTask(time) } }
             let fresh = await renewing.value
             guard item?.id == id else { return }
+            // Someone jumped in the video that broke off.
+            if startAt == nil, seconds > 0, !isLive { (startAt, isExact) = (seconds, true) }
             if let fresh { play(fresh) } else { tryNextWay() }
         }
     }
@@ -750,7 +839,10 @@ final class PlayerModel: NSObject {
     /// What was put in the queue comes first, then what YouTube suggests.
     var next: Item? {
         if let first = queue.first { return first }
-        return endsWithQueue ? nil : page?.next.blocks.flatMap(\.items).first { $0.kind == .video && !Features.shared.hides($0) }
+        return endsWithQueue ? nil : page?.next.blocks.flatMap(\.items).first { new in
+            // YouTube likes to suggest the last one again, and then two videos would take turns.
+            new.kind == .video && !Features.shared.hides(new) && !before.contains { $0.id == new.id }
+        }
     }
 
     private func finish() {
@@ -767,6 +859,7 @@ final class PlayerModel: NSObject {
             withAnimation(Motion.spatial) { upNext = next }
             // Nobody can press a button while the screen is off.
             let wait = UIApplication.shared.applicationState == .active ? 5.0 : 0.5
+            stayAwake()
             starting = Task {
                 try? await Task.sleep(for: .seconds(wait))
                 if !Task.isCancelled { playNext() }
@@ -798,6 +891,7 @@ final class PlayerModel: NSObject {
 
     func stayHere() {
         starting?.cancel()
+        letGo()
         withAnimation(Motion.effect) { upNext = nil }
     }
 
@@ -1006,7 +1100,7 @@ final class PlayerModel: NSObject {
                 }
             }
         }
-        on(center.playCommand) { model, _ in if model.hasEnded { model.toggle() } else { model.go() } }
+        on(center.playCommand) { model, _ in if model.hasEnded || model.problem != nil { model.toggle() } else { model.go() } }
         on(center.pauseCommand) { model, _ in model.pause() }
         on(center.togglePlayPauseCommand) { model, _ in model.toggle() }
         center.skipForwardCommand.preferredIntervals = [10]

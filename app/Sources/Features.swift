@@ -35,11 +35,15 @@ final class Features {
     }
     @ObservationIgnored private var pattern: NSRegularExpression?
 
-    /// Whole words only: "AI" must not hide "rain".
+    /// Whole words only: "AI" must not hide "rain". Chinese, Japanese and Korean don't put
+    /// spaces between words, so there every place counts.
     private static func pattern(for words: [String]) -> NSRegularExpression? {
         guard !words.isEmpty else { return nil }
-        let all = words.map { NSRegularExpression.escapedPattern(for: $0) }.joined(separator: "|")
-        return try? NSRegularExpression(pattern: "(?<![\\p{L}\\p{N}])(?:\(all))(?![\\p{L}\\p{N}])", options: [.caseInsensitive])
+        let all = words.map { word in
+            let safe = NSRegularExpression.escapedPattern(for: word)
+            return word.unicodeScalars.contains { $0.value >= 0x2E80 } ? safe : "(?<![\\p{L}\\p{N}])\(safe)(?![\\p{L}\\p{N}])"
+        }.joined(separator: "|")
+        return try? NSRegularExpression(pattern: all, options: [.caseInsensitive])
     }
 
     func hides(_ item: Item) -> Bool {
