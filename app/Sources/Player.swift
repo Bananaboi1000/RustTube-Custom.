@@ -476,7 +476,11 @@ final class PlayerModel: NSObject {
         let next = AVPlayerItem(asset: asset)
         next.audioTimePitchAlgorithm = .spectral
         speak(next)
-        if let limit { next.preferredMaximumResolution = CGSize(width: limit * 16 / 9, height: limit * 16 / 9) }
+        if let limit {
+            // A square, because a tall video is as high as a wide one is long.
+            let side = loadedVideo?.player.video.filter { $0.size <= limit }.map { max($0.width, $0.height) }.max() ?? limit * 16 / 9
+            next.preferredMaximumResolution = CGSize(width: side, height: side)
+        }
         watch(next)
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         try? AVAudioSession.sharedInstance().setActive(true)
