@@ -103,6 +103,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
@@ -127,6 +129,12 @@ fun PlayerLayer(below: Dp) = BoxWithConstraints(Modifier.fillMaxSize()) {
     val item = Playing.item ?: return@BoxWithConstraints
     val scope = rememberCoroutineScope()
     val openness = remember { Animatable(if (Playing.isOpen) 1f else 0f) }
+    val (focus, keyboard) = LocalFocusManager.current to LocalSoftwareKeyboardController.current
+    LaunchedEffect(Playing.isOpen) {
+        // The search below may still have it, and it would cover the page.
+        focus.clearFocus()
+        keyboard?.hide()
+    }
     LaunchedEffect(Playing.isOpen) { openness.animateTo(if (Playing.isOpen) 1f else 0f, spring(0.9f, Spring.StiffnessMediumLow)) }
 
     val fills = Playing.isFull || Playing.isInPip

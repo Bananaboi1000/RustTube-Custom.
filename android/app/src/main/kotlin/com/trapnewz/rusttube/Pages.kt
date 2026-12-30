@@ -47,6 +47,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -122,6 +123,7 @@ private fun SearchPage(page: Page, room: PaddingValues) {
     var suggestions by remember { mutableStateOf<List<String>>(emptyList()) }
     var recent by remember { mutableStateOf(searches) }
     val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     val field = remember { FocusRequester() }
 
     fun search(query: String) {
@@ -131,6 +133,7 @@ private fun SearchPage(page: Page, room: PaddingValues) {
         asked = wanted
         isTyping = false
         focus.clearFocus()
+        keyboard?.hide()
         // On this phone only.
         recent = (listOf(wanted) + recent.filter { it != wanted }).take(20)
         searches = recent

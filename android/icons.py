@@ -37,3 +37,12 @@ shape.putalpha(alpha)
 middle(shape).save(TO / "icon_mono.png", optimize=True)
 
 Image.open(FROM / "Crab.imageset/crab.png").convert("RGBA").resize((512, 512), Image.LANCZOS).save(TO / "crab.png", optimize=True)
+
+# The same for the row of small signs at the top of the screen and the box with the buttons.
+SMALL = HERE / "app/src/main/res/drawable-xxxhdpi"
+SMALL.mkdir(parents=True, exist_ok=True)
+tight = shape.crop(shape.getchannel("A").getbbox())
+side = max(tight.size)
+small = Image.new("RGBA", (side, side), (255, 255, 255, 0))
+small.paste(tight, ((side - tight.width) // 2, (side - tight.height) // 2))
+small.resize((96, 96), Image.LANCZOS).save(SMALL / "icon_small.png", optimize=True)
