@@ -1,0 +1,272 @@
+// The lists behind the pages, and what the phone remembers about videos.
+
+package com.trapnewz.rusttube
+
+import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.content.edit
+import java.io.File
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
+
+private val main = MainScope()
+private val disk = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+
+/** A list that loads itself in parts. */
+class ListModel {
+    var feed by mutableStateOf(Feed())
+    var isLoading by mutableStateOf(false)
+        private set
+    var problem by mutableStateOf<String?>(null)
+        private set
+    /** The next part didn't come. It is only asked for again when someone wants it. */
+    var hasStopped by mutableStateOf(false)
+        private set
+    private var loading: Job? = null
+    /** The part that is on its way. Another list has another one, so it never waits for this. */
+    private var coming: String? = null
+    /** The list came with the account, and so does the rest of it. */
+    private var isMine = false
+
+    /** `keeps` leaves what is there until the new list has come. */
+    fun load(keeps: Boolean = false, work: suspend () -> Feed) {
+        loading?.cancel()
+        if (!keeps) feed = Feed()
+        isLoading = true
+        problem = null
+        hasStopped = false
+        loading = main.launch {
+            try {
+                val new = work()
+                feed = new
+                if (new.isEmpty) problem = said("Nothing here.")
+            } catch (stop: CancellationException) {
+                throw stop
+            } catch (failed: Exception) {
+                problem = failed.message
+            }
+            isLoading = false
+        }
+    }
+
+    /** Asked for without the account first. A private one is only there with it. */
+    fun loadPlaylist(id: String) {
+        isMine = false
+        load {
+            val isPrivate = Item.isPrivate(id)
+            val feed = if (isPrivate) null else try {
+                YouTube.playlist(id).takeIf { !it.isEmpty || !Account.isSignedIn }
+            } catch (refused: Problem.Refused) {
+                // Trouble at YouTube says nothing about the playlist.
+                if (refused.status == 429 || refused.status >= 500 || !Account.isSignedIn) throw refused
+                null
+            }
+            feed ?: YouTube.ownPlaylist(id, Account.key()).also { isMine = true }
+        }
+    }
+
+    fun morePlaylist() = more(if (isMine) "minemore" else "browsemore", isMine)
+
+    fun clear() {
+        loading?.cancel()
+        feed = Feed()
+        isLoading = false
+        problem = null
+        hasStopped = false
+    }
+
+    fun more(kind: String, account: Boolean = false, change: (Feed) -> Feed = { it }) {
+        val token = feed.more ?: return
+        if (coming == token) return
+        coming = token
+        hasStopped = false
+        main.launch {
+            try {
+                val next = YouTube.more(token, kind, if (account) Account.key() else null)
+                if (feed.more == token) feed = feed.plus(change(next))
+            } catch (_: Problem) {
+                if (feed.more == token) hasStopped = true
+            } finally {
+                if (coming == token) coming = null
+            }
+        }
+    }
+}
+
+object HomeStore {
+    val topics = listOf("Music", "Gaming", "News", "Technology", "Science", "Sports", "Cooking", "Comedy", "Animation", "Nature")
+    val list = ListModel()
+
+    /** Nothing stands for the person's own recommendations. */
+    var topic by mutableStateOf<String?>(null)
+        private set
+    private var round = -1
+    private lateinit var file: File
+
+    val hasOwn get() = Account.isSignedIn || Watched.all.isNotEmpty()
+
+    fun open(context: Context) {
+        file = File(context.cacheDir, "home.json")
+        // The last list is there at once, the new one follows.
+        runCatching { list.feed = json.decodeFromString<Feed>(file.readText()) }
+    }
+
+    fun forgetSaved() {
+        disk.launch { file.delete() }
+    }
+
+    /** Once for each start and each account. Coming back from a channel must not throw away the place. */
+    fun begin() {
+        if (round == Account.round) return
+        val isFirst = round == -1
+        round = Account.round
+        if (!isFirst) topic = null
+        load(keeps = isFirst)
+    }
+
+    fun choose(new: String?) {
+        // A second tap looks for something new.
+        val isSame = new == topic
+        topic = new
+        load(keeps = isSame)
+    }
+
+    fun load(keeps: Boolean = false) {
+        if (topic == null && !hasOwn) topic = topics[0]
+        val topic = topic
+        list.load(keeps) {
+            if (topic != null) return@load YouTube.search(said(topic))
+            val feed = if (Account.isSignedIn) YouTube.mine("home", Account.key()) else YouTube.basedOn(Watched.all)
+            disk.launch { runCatching { file.writeText(json.encodeToString(Feed.serializer(), feed)) } }
+            feed
+        }
+    }
+
+    fun more() = list.more(if (topic == null) "minemore" else "searchmore", account = topic == null)
+}
+
+/** The channels someone subscribed to, with their pictures. */
+object Subscribed {
+    var channels by mutableStateOf<List<Channel>>(emptyList())
+        private set
+    private var round = -1
+    private var asked = 0L
+
+    fun load(again: Boolean = false) {
+        if (!Account.isSignedIn) return clear()
+        if (!again && round == Account.round && System.currentTimeMillis() - asked < 1_800_000) return
+        if (round != Account.round) channels = emptyList()
+        round = Account.round
+        asked = System.currentTimeMillis()
+        val mine = round
+        main.launch {
+            try {
+                var feed = YouTube.mine("channels", Account.key())
+                // The first ones can be shown while the others come.
+                if (mine == round && channels.isEmpty()) take(feed)
+                // Nobody needs more than a few hundred in a row.
+                for (part in 0 until 6) {
+                    val token = feed.more ?: break
+                    feed = feed.plus(YouTube.more(token, "minemore", Account.key()))
+                    if (feed.more == token) break
+                }
+                if (mine == round) take(feed)
+            } catch (_: Problem) {
+                // Asked again the next time.
+                if (mine == round) asked = 0
+            }
+        }
+    }
+
+    private fun take(feed: Feed) {
+        val new = feed.items.filter { it.kind == Kind.CHANNEL }.mapNotNull { it.channel }
+        if (new.isNotEmpty()) channels = new
+    }
+
+    /** Someone subscribed to a channel or left it. YouTube's own list takes a while to know. */
+    fun changed(channel: Channel, isSubscribed: Boolean) {
+        if (round != Account.round) return
+        val others = channels.filterNot { it.isSame(channel) }
+        channels = if (isSubscribed) listOf(channel) + others else others
+    }
+
+    fun clear() {
+        channels = emptyList()
+        round = -1
+        asked = 0
+    }
+
+    /** Lists for televisions leave the picture out, and then it is known from here. */
+    fun picture(of: Channel?): String? = of?.let { channel -> channels.firstOrNull { it.isSame(channel) }?.avatar }
+}
+
+/** The last few videos. Without an account they are what the recommendations are made from. */
+object Watched {
+    val all: List<String> get() = Settings.store.getString("watched", null)?.split(" ")?.filter { it.isNotEmpty() }.orEmpty()
+
+    fun add(video: String) {
+        if (!Settings.keepsWatched) return
+        Settings.store.edit { putString("watched", (listOf(video) + all.filter { it != video }).take(30).joinToString(" ")) }
+    }
+
+    fun clear() = Settings.store.edit { remove("watched") }
+}
+
+/** Where someone stopped in a video. */
+object Places {
+    @Serializable
+    data class Place(val item: Item, val seconds: Double, val length: Double, val whenLeft: Long) {
+        val share get() = if (length > 0) (seconds / length).coerceIn(0.0, 1.0) else 0.0
+        val isDone get() = share >= 0.95
+    }
+
+    var all by mutableStateOf<Map<String, Place>>(emptyMap())
+        private set
+    private lateinit var file: File
+
+    fun open(context: Context) {
+        file = File(context.noBackupFilesDir, "places.json")
+        all = runCatching { json.decodeFromString<Map<String, Place>>(file.readText()) }.getOrDefault(emptyMap())
+    }
+
+    /** Videos to go on with, the last one first. */
+    val unfinished: List<Item>
+        get() = if (Settings.goesOn) all.values.filter { !it.isDone }.sortedByDescending { it.whenLeft }.take(10).map { it.item } else emptyList()
+
+    /** How much of a video is seen already. What the account says counts when the phone knows nothing. */
+    fun share(of: Item): Double? = if (Settings.goesOn) all[of.id]?.share ?: of.watched?.let { it / 100.0 } else null
+
+    fun start(of: Item): Double? {
+        if (!Settings.goesOn) return null
+        val place = all[of.id]
+        val seconds = place?.seconds ?: ((of.watched ?: return null) / 100.0 * (of.seconds ?: return null))
+        return seconds.takeIf { (share(of) ?: 0.0) < 0.95 && it > 15 }
+    }
+
+    fun keep(item: Item, seconds: Double, length: Double) {
+        if (!Settings.goesOn || length <= 60 || seconds <= 15) return
+        val new = all + (item.id to Place(item, seconds, length, System.currentTimeMillis()))
+        all = if (new.size > 100) new - new.minBy { it.value.whenLeft }.key else new
+        write()
+    }
+
+    fun clear() {
+        all = emptyMap()
+        write()
+    }
+
+    fun forgetAccount() = clear()
+
+    private fun write() {
+        val now = all
+        disk.launch { runCatching { file.writeText(json.encodeToString(now)) } }
+    }
+}

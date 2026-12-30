@@ -1,5 +1,5 @@
-# Tests the core, builds the app, takes pictures of it and packs an IPA. The IPA
-# is not signed: AltStore, SideStore, FastSign and others do that.
+# Tests the core, builds the iPhone app, takes pictures of it and packs an IPA. The IPA
+# is not signed: AltStore, SideStore, FastSign and others do that. Builds the Android app, too.
 name: Build
 
 on:
@@ -111,14 +111,60 @@ jobs:
           path: build/pictures
           if-no-files-found: ignore
 
+  android:
+    name: Android app
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Build the core for Android
+        run: |
+          (cd android/core && cargo fmt --check)
+          ./android/core.sh
+
+      # Every new version has to be signed with the same key, or phones refuse the update.
+      # Only GitHub has it. A build without it is for trying the app.
+      - name: Build the APK
+        env:
+          ANDROID_KEY: ${{ secrets.ANDROID_KEY }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$ANDROID_KEY" ]; then
+            export ANDROID_KEY_FILE="$RUNNER_TEMP/android.jks"
+            base64 -d <<< "$ANDROID_KEY" > "$ANDROID_KEY_FILE"
+          fi
+          # Which files it was made from, for the Publish button. The same after a merge.
+          git rev-parse 'HEAD^{tree}' > android/app/src/main/assets/source.txt
+          (cd android && ./gradlew --console=plain :app:lintRelease :app:testReleaseUnitTest :app:assembleRelease)
+          mkdir -p build
+          cp android/app/build/outputs/apk/release/app-release.apk build/RustTube.apk
+          ls -lh build/RustTube.apk
+
+      - uses: actions/upload-artifact@v7
+        with:
+          path: build/RustTube.apk
+          archive: false
+
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: android-reports
+          path: android/app/build/reports
+          if-no-files-found: ignore
+
   # Puts the files into a draft release, which only people who can write to this
   # repository see. A real release is made by hand from it.
   handout:
     name: Test files
-    needs: app
-    # Also when the pictures failed, but not when someone stopped the build or there was no
-    # free Mac for it.
-    if: ${{ !cancelled() && needs.app.result != 'cancelled' && github.event.pull_request.head.repo.fork != true }}
+    needs: [app, android]
+    # Also when one of the two failed. What was not built is left out.
+    if: ${{ !cancelled() && github.event.pull_request.head.repo.fork != true }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -131,4 +177,4 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           path: files
-      - run: ./tools/handout.sh files RustTube.ipa RustTube-simulator.tar.gz RustTube-with-extra-simulator.tar.gz pictures
+      - run: ./tools/handout.sh files RustTube.ipa RustTube-simulator.tar.gz RustTube-with-extra-simulator.tar.gz pictures RustTube.apk

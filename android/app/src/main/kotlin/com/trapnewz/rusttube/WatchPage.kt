@@ -1,0 +1,739 @@
+// The video, large or as a small bar above the dock, and the page below it.
+
+package com.trapnewz.rusttube
+
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.media.AudioManager
+import android.provider.Settings.System as PhoneSettings
+import androidx.activity.compose.BackHandler
+import androidx.annotation.OptIn
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.outlined.ThumbDown
+import androidx.compose.material.icons.outlined.ThumbUp
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Forward10
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.FullscreenExit
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PictureInPictureAlt
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Replay
+import androidx.compose.material.icons.rounded.Replay10
+import androidx.compose.material.icons.rounded.Settings as SettingsIcon
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.ThumbDown
+import androidx.compose.material.icons.rounded.ThumbUp
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.compose.PlayerSurface
+import androidx.media3.ui.compose.SURFACE_TYPE_TEXTURE_VIEW
+import coil3.compose.AsyncImage
+import kotlin.math.abs
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/** `below` is what the dock takes at the bottom. */
+@Composable
+fun PlayerLayer(below: Dp) = BoxWithConstraints(Modifier.fillMaxSize()) {
+    val item = Playing.item ?: return@BoxWithConstraints
+    val scope = rememberCoroutineScope()
+    val openness = remember { Animatable(if (Playing.isOpen) 1f else 0f) }
+    LaunchedEffect(Playing.isOpen) { openness.animateTo(if (Playing.isOpen) 1f else 0f, spring(0.9f, Spring.StiffnessMediumLow)) }
+
+    val fills = Playing.isFull || Playing.isInPip
+    val open = if (fills) 1f else openness.value.coerceIn(0f, 1f)
+    val roof = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    // A tablet or an unfolded phone, held sideways: what comes next stands beside the video.
+    val isBeside = !fills && minOf(maxWidth, maxHeight) >= 560.dp && maxWidth > maxHeight
+    val large = if (isBeside) maxWidth * 0.62f else maxWidth
+    val small = 64.dp
+    val width = lerp(maxWidth - 24.dp, maxWidth, open)
+    val top = lerp(maxHeight - below - small - 8.dp, 0.dp, open)
+    val height = lerp(small, maxHeight, open)
+    val screen = maxHeight
+    val colors = MaterialTheme.colorScheme
+
+    Box(
+        Modifier.offset(x = lerp(12.dp, 0.dp, open), y = top).size(width, height).clip(RoundedCornerShape(lerp(20.dp, 0.dp, open)))
+            .background(if (open > 0.5f) colors.background else colors.surfaceContainerHigh)
+            // Nothing below it may feel a touch.
+            .pointerInput(Unit) { detectTapGestures { Playing.isOpen = true } },
+    ) {
+        val picture = if (fills) Modifier.fillMaxSize() else {
+            val wide = lerp((small - 8.dp) * 16f / 9f, large, open)
+            Modifier.offset(x = lerp(4.dp, 0.dp, open), y = lerp(4.dp, roof, open)).size(wide, wide * 9f / 16f).clip(RoundedCornerShape(lerp(14.dp, 0.dp, open)))
+        }
+        if (!fills && open > 0.02f) {
+            Box(Modifier.fillMaxWidth().height(roof * open).background(Color.Black))
+            Row(Modifier.padding(top = roof).alpha(open * open)) {
+                Box(Modifier.width(large).padding(top = large * 9f / 16f)) { AboutVideo(item, hasNext = !isBeside) }
+                if (isBeside) NextVideos(PaddingValues(start = 8.dp, end = 16.dp, top = 16.dp, bottom = 40.dp))
+            }
+        }
+        if (!fills && open < 0.4f) SmallBar(Modifier.padding(start = small * 16f / 9f + 4.dp).height(small).alpha(1f - open * 2.5f))
+        Box(
+            picture.background(Color.Black).pull(fills, onPull = { part ->
+                scope.launch { openness.snapTo((openness.value - part / (screen.value * 0.75f)).coerceIn(0f, 1f)) }
+            }) { fling ->
+                val opens = if (Playing.isOpen) openness.value > 0.75f && fling < 800 else openness.value > 0.2f || fling < -800
+                Playing.isOpen = opens
+                // The same as before starts no animation by itself.
+                scope.launch { openness.animateTo(if (opens) 1f else 0f, spring(0.9f, Spring.StiffnessMediumLow)) }
+            },
+            contentAlignment = Alignment.Center,
+        ) {
+            VideoPicture()
+            if (!Playing.hasPicture) AsyncImage(item.thumbnail, null, Modifier.fillMaxSize())
+            if (open == 1f && !Playing.isInPip) Controls(fills) else if (!Playing.isInPip) Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { Playing.isOpen = true } })
+        }
+    }
+}
+
+@OptIn(UnstableApi::class)
+@Composable
+private fun VideoPicture() = PlayerSurface(Playing.player, Modifier.aspectRatio(Playing.ratio.coerceIn(0.3f, 4f)), SURFACE_TYPE_TEXTURE_VIEW)
+
+/** Pulling the video down makes it small. In full screen the sides are for brightness and volume. */
+@Composable
+private fun Modifier.pull(fills: Boolean, onPull: (Float) -> Unit, onEnd: (Float) -> Unit): Modifier {
+    val pulled by rememberUpdatedState(onPull)
+    val ended by rememberUpdatedState(onEnd)
+    val context = LocalContext.current
+    return pointerInput(fills) {
+        val speeds = androidx.compose.ui.input.pointer.util.VelocityTracker()
+        var side = 0
+        var way = 0f
+        detectVerticalDragGestures(
+            onDragStart = { start ->
+                speeds.resetTracking()
+                way = 0f
+                side = if (!fills || !Settings.slides) 0 else if (start.x < size.width * 0.22f) -1 else if (start.x > size.width * 0.78f) 1 else 0
+                if (side != 0) Level.begin(context, side > 0)
+            },
+            onDragEnd = {
+                when {
+                    side != 0 -> Level.end()
+                    fills -> if (way > 60.dp.toPx()) {
+                        Playing.isFull = false
+                        // Without the swipes at the sides one pull does all of it.
+                        if (!Settings.slides) Playing.isOpen = false
+                    }
+                    else -> ended(speeds.calculateVelocity().y)
+                }
+            },
+            onDragCancel = { if (side != 0) Level.end() else if (!fills) ended(0f) },
+        ) { change, amount ->
+            way += amount
+            when {
+                side != 0 -> Level.move(context, -amount / (size.height * 0.7f))
+                !fills -> {
+                    // The video moves along with the finger, so its own place says nothing about the speed.
+                    speeds.addPosition(change.uptimeMillis, Offset(0f, way))
+                    pulled(amount.toDp().value)
+                }
+            }
+            change.consume()
+        }
+    }
+}
+
+/** Brightness or volume while a finger changes it. */
+private object Level {
+    var value by mutableFloatStateOf(0f)
+    var isVolume by mutableStateOf(false)
+    var isShown by mutableStateOf(false)
+
+    fun begin(context: Context, isVolume: Boolean) {
+        this.isVolume = isVolume
+        value = if (isVolume) {
+            val audio = context.getSystemService(AudioManager::class.java)
+            audio.getStreamVolume(AudioManager.STREAM_MUSIC) / audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).toFloat()
+        } else {
+            val own = (context as? Activity)?.window?.attributes?.screenBrightness ?: -1f
+            if (own >= 0) own else runCatching { PhoneSettings.getInt(context.contentResolver, PhoneSettings.SCREEN_BRIGHTNESS) / 255f }.getOrDefault(0.5f)
+        }
+        isShown = true
+    }
+
+    fun move(context: Context, by: Float) {
+        value = (value + by).coerceIn(0f, 1f)
+        if (isVolume) {
+            val audio = context.getSystemService(AudioManager::class.java)
+            audio.setStreamVolume(AudioManager.STREAM_MUSIC, (value * audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)).toInt(), 0)
+        } else {
+            val window = (context as? Activity)?.window ?: return
+            window.attributes = window.attributes.apply { screenBrightness = value.coerceAtLeast(0.01f) }
+        }
+    }
+
+    fun end() {
+        isShown = false
+    }
+}
+
+@Composable
+private fun SmallBar(modifier: Modifier) = Box(modifier.fillMaxWidth()) {
+    Row(Modifier.fillMaxSize().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title(), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
+            Playing.item?.channel?.let { Text(it.name, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
+        }
+        IconButton({ Playing.toggle() }) { Icon(playIcon(), said(if (Playing.isPlaying) "Pause" else "Play")) }
+        IconButton({ Playing.close() }) { Icon(Icons.Rounded.Close, said("Close")) }
+    }
+    if (Playing.length > 0) {
+        Box(Modifier.align(Alignment.BottomStart).fillMaxWidth((Playing.seconds / Playing.length).toFloat().coerceIn(0f, 1f)).height(3.dp).background(MaterialTheme.colorScheme.primary))
+    }
+}
+
+private fun title() = Playing.item?.title?.ifEmpty { null } ?: Playing.page?.title.orEmpty()
+
+private fun playIcon() = if (Playing.hasEnded) Icons.Rounded.Replay else if (Playing.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow
+
+// Over the video
+
+@Composable
+private fun BoxScope.Controls(fills: Boolean) {
+    var isShown by remember { mutableStateOf(true) }
+    /** Grows with every touch, so that they stay a while longer. */
+    var touched by remember { mutableIntStateOf(0) }
+    var hasSettings by remember { mutableStateOf(false) }
+    var jump by remember { mutableIntStateOf(0) }
+    val problem = Playing.problem
+    LaunchedEffect(isShown, touched, Playing.isPlaying) {
+        if (isShown && Playing.isPlaying) {
+            delay(3500)
+            isShown = false
+        }
+    }
+    LaunchedEffect(jump) {
+        if (jump != 0) {
+            delay(700)
+            jump = 0
+        }
+    }
+    Box(
+        Modifier.fillMaxSize().pointerInput(Unit) {
+            detectTapGestures(
+                onTap = { isShown = !isShown },
+                onDoubleTap = { place ->
+                    val way = if (place.x < size.width / 2) -10 else 10
+                    // Several in a row come together.
+                    jump = if (jump * way > 0) jump + way else way
+                    Playing.seek(Playing.seconds + way)
+                },
+                onLongPress = { Playing.hold(true) },
+                onPress = {
+                    tryAwaitRelease()
+                    Playing.hold(false)
+                },
+            )
+        }
+    )
+    val line = Playing.line
+    if (line != null) {
+        Text(
+            line.words, Modifier.align(Alignment.BottomCenter).padding(bottom = if (isShown) 64.dp else 14.dp, start = 24.dp, end = 24.dp).clip(RoundedCornerShape(10.dp))
+                .background(Color.Black.copy(alpha = 0.7f)).padding(horizontal = 10.dp, vertical = 5.dp),
+            Color.White, textAlign = TextAlign.Center, style = if (fills) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleSmall,
+        )
+    }
+    AnimatedVisibility(isShown || problem != null, Modifier.fillMaxSize(), enter = fadeIn(), exit = fadeOut()) {
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.6f), Color.Black.copy(alpha = 0.25f), Color.Black.copy(alpha = 0.7f)))).padding(if (fills) 16.dp else 0.dp)) {
+            Row(Modifier.align(Alignment.TopStart).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Round(Icons.Rounded.KeyboardArrowDown, "Make small") {
+                    Playing.isFull = false
+                    Playing.isOpen = false
+                }
+                Text(if (fills) title() else "", Modifier.weight(1f), Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+                val activity = LocalContext.current as? MainActivity
+                if (activity?.hasPip == true) Round(Icons.Rounded.PictureInPictureAlt, "PiP") { activity.enterPip() }
+                Round(Icons.Rounded.SettingsIcon, "Playback settings") { hasSettings = true }
+            }
+            if (problem != null) {
+                Column(Modifier.align(Alignment.Center).padding(horizontal = 40.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(problem, color = Color.White, textAlign = TextAlign.Center, maxLines = 4, style = MaterialTheme.typography.bodyMedium)
+                    Pill(said("Try again"), isStrong = true) { Playing.retry() }
+                }
+            } else {
+                Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Round(Icons.Rounded.Replay10, "Back 10 seconds") {
+                        touched++
+                        Playing.seek(Playing.seconds - 10)
+                    }
+                    Box(
+                        Modifier.size(68.dp).clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.primary).clickable {
+                            touched++
+                            Playing.toggle()
+                        },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (Playing.isWaiting) CircularProgressIndicator(Modifier.size(30.dp), MaterialTheme.colorScheme.onPrimary)
+                        else Icon(playIcon(), said(if (Playing.isPlaying) "Pause" else "Play"), Modifier.size(34.dp), MaterialTheme.colorScheme.onPrimary)
+                    }
+                    Round(Icons.Rounded.Forward10, "Forward 10 seconds") {
+                        touched++
+                        Playing.seek(Playing.seconds + 10)
+                    }
+                }
+                Timeline(Modifier.align(Alignment.BottomStart), fills) { touched++ }
+            }
+        }
+    }
+    if (Playing.isWaiting && !isShown && problem == null) CircularProgressIndicator(Modifier.align(Alignment.Center), Color.White)
+    val hint = when {
+        Playing.isHeld -> Settings.speedName(Playing.heldSpeed)
+        jump != 0 -> "${if (jump > 0) "+" else "−"}${abs(jump)} s"
+        else -> null
+    }
+    if (hint != null) Hint(hint, null, Modifier.align(Alignment.TopCenter).padding(top = 14.dp))
+    if (Level.isShown) Hint("${(Level.value * 100).toInt()} %", if (Level.isVolume) Icons.AutoMirrored.Rounded.VolumeUp else Icons.Rounded.LightMode, Modifier.align(Alignment.Center))
+    Sponsor.offer?.let { offer ->
+        val name = Sponsor.name(offer.part.kind)
+        Box(Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = if (isShown) 64.dp else 12.dp)) {
+            Pill(said(if (offer.isSkipped) "Skipped: %@" else "Skip: %@", name), if (offer.isSkipped) Icons.Rounded.Replay else Icons.Rounded.SkipNext) { Sponsor.answer() }
+        }
+    }
+    if (hasSettings) PlayerSettings { hasSettings = false }
+}
+
+@Composable
+private fun Round(icon: ImageVector, words: String, action: () -> Unit) = IconButton(action) { Icon(icon, said(words), Modifier.size(28.dp), Color.White) }
+
+@Composable
+private fun Hint(words: String, icon: ImageVector?, modifier: Modifier) = Row(
+    modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.7f)).padding(horizontal = 14.dp, vertical = 8.dp),
+    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+) {
+    if (icon != null) Icon(icon, null, Modifier.size(20.dp), Color.White)
+    Text(words, color = Color.White, style = MaterialTheme.typography.labelLarge)
+}
+
+@Composable
+private fun Timeline(modifier: Modifier, fills: Boolean, touched: () -> Unit) = Column(modifier.fillMaxWidth()) {
+    var dragged by remember { mutableStateOf<Float?>(null) }
+    val length = Playing.length
+    val seconds = dragged?.let { it * length } ?: Playing.seconds
+    Row(Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        val chapter = Playing.page?.chapters?.lastOrNull { it.start <= seconds + 0.5 }
+        val time = if (Playing.isLive) said("Live") else "${clock(seconds)} / ${clock(length)}"
+        Text(time + chapter?.let { " · ${it.title}" }.orEmpty(), Modifier.weight(1f), Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
+        Round(if (fills) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen, "Full screen") { Playing.isFull = !Playing.isFull }
+    }
+    if (Playing.isLive || length <= 0) return@Column
+    val (front, back) = MaterialTheme.colorScheme.primary to Color.White.copy(alpha = 0.35f)
+    val share = (seconds / length).toFloat().coerceIn(0f, 1f)
+    val marks = Sponsor.parts
+    val said = said("Position")
+    Box(
+        Modifier.fillMaxWidth().height(30.dp).padding(horizontal = 16.dp)
+            .semantics {
+                contentDescription = said
+                progressBarRangeInfo = ProgressBarRangeInfo(share, 0f..1f)
+                setProgress {
+                    Playing.seek(it * length)
+                    true
+                }
+            }
+            .pointerInput(length) {
+                detectTapGestures {
+                    touched()
+                    Playing.seek((it.x / size.width).coerceIn(0f, 1f) * length)
+                }
+            }
+            .pointerInput(length) {
+                detectHorizontalDragGestures(
+                    onDragStart = { dragged = (it.x / size.width).coerceIn(0f, 1f) },
+                    onDragEnd = {
+                        dragged?.let { Playing.seek(it * length) }
+                        dragged = null
+                        touched()
+                    },
+                    onDragCancel = { dragged = null },
+                ) { change, _ ->
+                    touched()
+                    dragged = (change.position.x / size.width).coerceIn(0f, 1f)
+                    change.consume()
+                }
+            }
+            .drawBehind {
+                val (middle, thick) = size.height / 2 to 4.dp.toPx()
+                val round = CornerRadius(thick)
+                drawRoundRect(back, Offset(0f, middle - thick / 2), Size(size.width, thick), round)
+                drawRoundRect(front, Offset(0f, middle - thick / 2), Size(size.width * share, thick), round)
+                for (mark in marks) {
+                    val start = (mark.start / length).toFloat() * size.width
+                    val end = (mark.end / length).toFloat().coerceAtMost(1f) * size.width
+                    drawRoundRect(Sponsor.color(mark.kind), Offset(start, middle + thick), Size((end - start).coerceAtLeast(3.dp.toPx()), 3.dp.toPx()), round)
+                }
+                val high = if (dragged != null) 24.dp.toPx() else 18.dp.toPx()
+                drawRoundRect(front, Offset((size.width * share - thick / 2).coerceIn(0f, size.width - thick), middle - high / 2), Size(thick, high), round)
+            }
+    )
+}
+
+@kotlin.OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PlayerSettings(close: () -> Unit) = ModalBottomSheet(close) {
+    Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 32.dp)) {
+        Rows("Playback settings") {
+            if (Playing.heights.isNotEmpty()) ChoiceRow("Quality", null, listOf(0) + Playing.heights, Playing.limit, title = ::heightName) { Playing.choose(it) }
+            ChoiceRow("Speed", null, Settings.speeds, Playing.speed, title = Settings::speedName) { Playing.choose(it) }
+            if (Playing.captions.isNotEmpty()) ChoiceRow<Caption?>("Captions", null, listOf(null) + Playing.captions, Playing.caption, title = { it?.name ?: said("Off") }) { Playing.choose(it) }
+            SwitchRow("Loop", null, Playing.loops) { Playing.loops = it }
+            val sleep = Playing.sleepsAt
+            ChoiceRow("Sleep timer", null, listOf(0, 15, 30, 45, 60, -1), if (sleep <= 0) sleep.toInt() else 1, title = {
+                when (it) {
+                    0 -> said("Off")
+                    -1 -> said("End of the video")
+                    1 -> said("%lld minutes", ((sleep - System.currentTimeMillis()) / 60_000 + 1).coerceAtLeast(1))
+                    else -> said("%lld minutes", it)
+                }
+            }) { Playing.sleep(it) }
+        }
+    }
+}
+
+// Below the video
+
+@Composable
+private fun AboutVideo(item: Item, hasNext: Boolean) {
+    val page = Playing.page
+    var hasComments by remember(item.id) { mutableStateOf(false) }
+    var isUnfolded by remember(item.id) { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            item { Text(page?.title ?: item.title, style = MaterialTheme.typography.headlineSmall) }
+            (item.channel ?: page?.channel)?.let { channel -> item { ChannelLine(channel, page?.subscribers) } }
+            item {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val opinion = Playing.standing?.opinion
+                    val canThink = Playing.standing != null
+                    item {
+                        Pill(Playing.votes?.likes ?: page?.likes ?: said("Like"), if (opinion == "like") Icons.Rounded.ThumbUp else Icons.Outlined.ThumbUp, isStrong = opinion == "like", isEnabled = canThink) {
+                            Playing.think(if (opinion == "like") "none" else "like")
+                        }
+                    }
+                    item {
+                        Pill(Playing.votes?.dislikes ?: said("Dislike"), if (opinion == "dislike") Icons.Rounded.ThumbDown else Icons.Outlined.ThumbDown, isStrong = opinion == "dislike", isEnabled = canThink) {
+                            Playing.think(if (opinion == "dislike") "none" else "dislike")
+                        }
+                    }
+                    item {
+                        Pill(said("Share"), Icons.Rounded.Share) {
+                            // The address of the video and nothing else: no code that tells who shared it.
+                            val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "https://youtu.be/${item.id}")
+                            context.startActivity(Intent.createChooser(send, null))
+                        }
+                    }
+                }
+            }
+            item {
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(colors.surfaceContainer).clickable { isUnfolded = !isUnfolded }.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    val facts = listOfNotNull(page?.views ?: item.views, page?.date ?: item.age).joinToString(" · ")
+                    if (facts.isNotEmpty()) Text(facts, style = MaterialTheme.typography.labelLarge)
+                    page?.description?.takeIf { it.isNotEmpty() }?.let {
+                        val words = @Composable { Text(it, maxLines = if (isUnfolded) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium) }
+                        if (isUnfolded) SelectionContainer { words() } else words()
+                    }
+                }
+            }
+            if (page?.comments != null) {
+                item {
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(colors.surfaceContainer).clickable { hasComments = true }.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(said("Comments"), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+                        Icon(Icons.Rounded.KeyboardArrowUp, null, tint = colors.outline)
+                    }
+                }
+            }
+            if (!page?.chapters.isNullOrEmpty()) {
+                item {
+                    val now = page.chapters.lastOrNull { it.start <= Playing.seconds + 0.5 }
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(page.chapters) { chapter -> Chip(chapter.title, chapter == now) { Playing.seek(chapter.start) } } }
+                }
+            }
+            if (hasNext) nextVideos()
+        }
+        // It takes the place of the page and never lies over the video.
+        AnimatedVisibility(hasComments, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
+            page?.comments?.let { CommentsPanel(item, it) { hasComments = false } }
+        }
+        BackHandler(hasComments && Playing.isOpen) { hasComments = false }
+    }
+}
+
+@Composable
+private fun NextVideos(room: PaddingValues) = LazyColumn(contentPadding = room, verticalArrangement = Arrangement.spacedBy(14.dp)) { nextVideos() }
+
+private fun androidx.compose.foundation.lazy.LazyListScope.nextVideos() {
+    val queue = Playing.queue
+    if (queue.isNotEmpty()) {
+        item { Text(said("Queue"), style = MaterialTheme.typography.headlineSmall) }
+        items(queue, { "queue ${it.id}" }) { one ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SmallCard(one, queue, Modifier.weight(1f))
+                IconButton({ Playing.remove(one) }) { Icon(Icons.Rounded.Close, said("Remove from queue")) }
+            }
+        }
+    }
+    val page = Playing.page
+    val problem = Playing.pageProblem
+    when {
+        page != null -> items(page.next.items.filter { !(Settings.hidesShorts && it.kind == Kind.SHORT) }, { "next ${it.kind} ${it.id}" }) { SmallCard(it, emptyList()) }
+        problem != null -> item { Text(problem, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        else -> item { Loader() }
+    }
+}
+
+@Composable
+private fun ChannelLine(channel: Channel, subscribers: String?) = Row(
+    Modifier.fillMaxWidth().clickable { if (channel.id != null) Router.show(Place.OfChannel(channel)) },
+    horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
+) {
+    Avatar(channel, 44.dp)
+    Column(Modifier.weight(1f)) {
+        NameOf(channel)
+        if (subscribers != null) Text(subscribers, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+    }
+    Playing.standing?.subscribed?.let { isOn ->
+        Pill(said(if (isOn) "Subscribed" else "Subscribe"), if (isOn) Icons.Rounded.NotificationsActive else null, isStrong = !isOn) { Playing.subscribe(!isOn) }
+    }
+}
+
+// Comments
+
+@Composable
+private fun CommentsPanel(video: Item, token: String, close: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var count by remember { mutableStateOf<String?>(null) }
+    var sorts by remember { mutableStateOf<List<CommentSort>>(emptyList()) }
+    var all by remember { mutableStateOf<List<Comment>>(emptyList()) }
+    var more by remember { mutableStateOf<String?>(token) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    var round by remember { mutableIntStateOf(0) }
+    val replies = remember { mutableStateMapOf<String, List<Comment>>() }
+
+    suspend fun load() {
+        val wanted = more ?: return
+        problem = null
+        try {
+            val next = YouTube.comments(wanted)
+            if (wanted != more) return
+            count = next.count ?: count
+            if (next.sorts.isNotEmpty()) sorts = next.sorts
+            val seen = all.mapTo(HashSet()) { it.id }
+            all = all + next.items.filter { seen.add(it.id) }
+            more = next.more?.takeIf { it != wanted }
+        } catch (failed: Problem) {
+            problem = failed.message
+        }
+    }
+
+    LaunchedEffect(round) { load() }
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerLow).pointerInput(Unit) { detectTapGestures {} }.imePadding()) {
+        Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(count ?: said("Comments"), Modifier.weight(1f), maxLines = 1, style = MaterialTheme.typography.titleLarge)
+            for (sort in sorts) {
+                Chip(sort.name, sort.chosen) {
+                    if (!sort.chosen) {
+                        sorts = sorts.map { it.copy(chosen = it == sort) }
+                        all = emptyList()
+                        replies.clear()
+                        more = sort.token
+                        round++
+                    }
+                }
+            }
+            IconButton(close) { Icon(Icons.Rounded.Close, said("Close")) }
+        }
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+            for (comment in all) {
+                item(comment.id) { CommentRow(comment, 40.dp) }
+                val open = replies[comment.id]
+                if (open != null) {
+                    items(open, { "${comment.id} ${it.id}" }) { Box(Modifier.padding(start = 52.dp)) { CommentRow(it, 28.dp) } }
+                    item("less ${comment.id}") { Link("Hide replies") { replies -= comment.id } }
+                } else if (comment.more != null) {
+                    item("more ${comment.id}") {
+                        Link(if (comment.replies == "1") said("1 reply") else comment.replies?.let { said("%@ replies", it) } ?: said("Replies")) {
+                            scope.launch {
+                                val found = try {
+                                    YouTube.comments(comment.more).items
+                                } catch (_: Problem) {
+                                    return@launch
+                                }
+                                replies[comment.id] = found.distinctBy { it.id }
+                            }
+                        }
+                    }
+                }
+            }
+            when {
+                problem != null -> item { Waiting(problem) { round++ } }
+                more != null -> item("end $more") {
+                    LaunchedEffect(more) { if (all.isNotEmpty()) round++ }
+                    Loader()
+                }
+                all.isEmpty() -> item { Text(said("No comments yet."), Modifier.fillMaxWidth().padding(40.dp), MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center) }
+            }
+        }
+        Writing(video) { all = listOf(it) + all }
+    }
+}
+
+@Composable
+private fun Link(words: String, action: () -> Unit) =
+    Text(said(words), Modifier.padding(start = 52.dp).clickable(onClick = action).padding(vertical = 6.dp), MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+
+@Composable
+private fun CommentRow(comment: Comment, size: Dp) {
+    var isUnfolded by remember { mutableStateOf(false) }
+    val writer = Channel(comment.author, comment.channel, comment.avatar, comment.verified)
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.clip(CircleShape).clickable { if (writer.id != null) Router.show(Place.OfChannel(writer)) }) { Avatar(writer, size) }
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            if (comment.pinned) Text(said("Pinned"), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall)
+            Text(listOfNotNull(comment.author, comment.age).joinToString(" · "), maxLines = 1, color = if (comment.creator) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+            Text(comment.text, Modifier.clickable { isUnfolded = !isUnfolded }, maxLines = if (isUnfolded) Int.MAX_VALUE else 6, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+            comment.likes?.let {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.ThumbUp, null, Modifier.size(14.dp), MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Writing(video: Item, add: (Comment) -> Unit) {
+    val scope = rememberCoroutineScope()
+    var text by remember { mutableStateOf("") }
+    var isSending by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    val floor = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp + floor)) {
+        problem?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+        if (!Account.isSignedIn) {
+            Text(said("Sign in under You to write a comment."), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            return@Column
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(text, { text = it }, Modifier.weight(1f), placeholder = { Text(said("Add a public comment")) }, maxLines = 5, shape = RoundedCornerShape(24.dp))
+            IconButton({
+                val words = text.trim()
+                isSending = true
+                problem = null
+                scope.launch {
+                    try {
+                        YouTube.comment(video.id, words, Account.key())
+                        add(Comment("own ${System.nanoTime()}", said("You"), text = words, age = said("Just now")))
+                        text = ""
+                    } catch (failed: Problem) {
+                        problem = failed.message
+                    }
+                    isSending = false
+                }
+            }, enabled = !isSending && text.isNotBlank()) {
+                if (isSending) CircularProgressIndicator(Modifier.size(22.dp)) else Icon(Icons.AutoMirrored.Rounded.Send, said("Send"))
+            }
+        }
+    }
+}

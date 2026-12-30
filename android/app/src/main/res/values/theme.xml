@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="start">#FAFAFA</color>
+    <!-- What is seen until the app draws for the first time -->
+    <style name="RustTube" parent="Theme.Start">
+        <item name="android:windowBackground">@color/start</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+    <style name="Theme.Start" parent="android:Theme.Material.Light.NoActionBar" />
+</resources>

@@ -1,0 +1,328 @@
+// The window: the pages, the video above them and the dock.
+
+package com.trapnewz.rusttube
+
+import android.app.Application
+import android.app.PictureInPictureParams
+import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.util.Rational
+import android.view.OrientationEventListener
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AccountCircle
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Subscriptions
+import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Subscriptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+class App : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        readWords(this)
+        Settings.open(this)
+        Account.open(this)
+        Places.open(this)
+        HomeStore.open(this)
+        Playing.open(this)
+        Updates.open(this)
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // Someone chose another language.
+        readWords(this)
+    }
+}
+
+class MainActivity : ComponentActivity() {
+    val hasPip get() = packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+    private val isLarge get() = resources.configuration.smallestScreenWidthDp >= 560
+    private lateinit var tilt: OrientationEventListener
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        tilt = Tilt()
+        setContent {
+            Themed(this) {
+                Main()
+                val (isFull, isPlaying, isOpen) = Triple(Playing.isFull, Playing.isPlaying, Playing.isOpen)
+                LaunchedEffect(isFull) { turn(isFull) }
+                LaunchedEffect(isPlaying, isOpen, Playing.ratio, Settings.opensPip) {
+                    if (isPlaying && isOpen) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    if (hasPip) runCatching { setPictureInPictureParams(pipParams()) }
+                }
+                val isDark = isDark()
+                LaunchedEffect(isDark, isFull, isOpen) {
+                    // Above a video the clock is always white.
+                    WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = !isDark && !isOpen
+                    WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightNavigationBars = !isDark
+                }
+            }
+        }
+        if (savedInstanceState == null) open(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        open(intent)
+    }
+
+    /** A link to a video, opened or shared from another app. */
+    private fun open(intent: Intent?) {
+        val words = when (intent?.action) {
+            Intent.ACTION_VIEW -> intent.dataString
+            Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)
+            else -> null
+        } ?: return
+        videoIn(words)?.let { Playing.open(Item(Kind.VIDEO, it, "", "https://i.ytimg.com/vi/$it/hqdefault.jpg")) }
+    }
+
+    // Full screen
+
+    private fun turn(isFull: Boolean) {
+        val bars = WindowInsetsControllerCompat(window, window.decorView)
+        bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (isFull) bars.hide(WindowInsetsCompat.Type.systemBars()) else bars.show(WindowInsetsCompat.Type.systemBars())
+        // A large screen has room in every direction, and so has a tall video on a phone.
+        requestedOrientation = when {
+            isLarge -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            isFull && Playing.ratio >= 1 -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            else -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
+        if (!isFull) window.attributes = window.attributes.apply { screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE }
+    }
+
+    /** Full screen when someone turns the phone while a video is open. */
+    private inner class Tilt : OrientationEventListener(this) {
+        private var wasSideways: Boolean? = null
+
+        override fun onOrientationChanged(degrees: Int) {
+            if (degrees == ORIENTATION_UNKNOWN || isLarge) return
+            val isSideways = when (degrees) {
+                in 70..110, in 250..290 -> true
+                in 0..20, in 340..360 -> false
+                else -> return
+            }
+            val before = wasSideways
+            wasSideways = isSideways
+            // Only a turn counts, so the full screen button keeps its word.
+            if (before == null || before == isSideways || !Playing.isOpen || Playing.ratio < 1) return
+            val isAllowed = android.provider.Settings.System.getInt(contentResolver, android.provider.Settings.System.ACCELEROMETER_ROTATION, 0) == 1
+            if (isAllowed) Playing.isFull = isSideways
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (tilt.canDetectOrientation()) tilt.enable()
+    }
+
+    override fun onPause() {
+        tilt.disable()
+        super.onPause()
+    }
+
+    // PiP
+
+    private fun pipParams(): PictureInPictureParams {
+        val ratio = Playing.ratio.coerceIn(0.42f, 2.38f)
+        val params = PictureInPictureParams.Builder().setAspectRatio(Rational((ratio * 1000).toInt(), 1000))
+        if (Build.VERSION.SDK_INT >= 31) params.setAutoEnterEnabled(Settings.opensPip && Playing.isPlaying && Playing.isOpen)
+        return params.build()
+    }
+
+    fun enterPip() {
+        if (hasPip && Playing.item != null) runCatching { enterPictureInPictureMode(pipParams()) }
+    }
+
+    /** Before Android 12 the app has to do this itself. */
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (Build.VERSION.SDK_INT < 31 && Settings.opensPip && Playing.isPlaying && Playing.isOpen) enterPip()
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        Playing.isInPip = isInPictureInPictureMode
+        // Someone closed the small window instead of coming back.
+        if (!isInPictureInPictureMode && lifecycle.currentState == Lifecycle.State.CREATED) Playing.player.pause()
+    }
+}
+
+/** The id in a link to a video, whatever the link looks like. */
+fun videoIn(words: String): String? {
+    val link = Regex("https?://\\S+").find(words)?.value ?: return null
+    val address = Uri.parse(link)
+    val host = address.host.orEmpty().removePrefix("www.").removePrefix("m.").removePrefix("music.")
+    val parts = address.pathSegments
+    val id = when {
+        host == "youtu.be" -> parts.firstOrNull()
+        host != "youtube.com" -> null
+        parts.firstOrNull() == "watch" -> address.getQueryParameter("v")
+        parts.firstOrNull() in setOf("shorts", "live", "embed") -> parts.getOrNull(1)
+        else -> null
+    }
+    return id?.takeIf { it.matches(Regex("[A-Za-z0-9_-]{11}")) }
+}
+
+@Composable
+private fun Main() {
+    val floor = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val roof = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val scope = rememberCoroutineScope()
+    val isHidden = Router.isDockHidden && !Playing.isOpen
+    val dock = 64.dp + 12.dp + floor
+    val below by animateDpAsState(if (isHidden) floor + 4.dp else dock, label = "below")
+    val room = PaddingValues(top = roof, bottom = dock + 16.dp + if (Playing.item != null) 80.dp else 0.dp)
+
+    BackHandler(!Playing.isOpen && Router.canGoBack) { Router.back() }
+    BackHandler(Playing.isOpen && !Playing.isFull) { Playing.isOpen = false }
+    BackHandler(Playing.isFull) { Playing.isFull = false }
+    LaunchedEffect(Unit) {
+        // The first page comes first.
+        delay(4000)
+        Updates.look()
+    }
+    DisposableEffect(Account.round) {
+        if (!Account.isSignedIn) Router.forgetAccount()
+        onDispose {}
+    }
+
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        AnimatedContent(Router.tab to Router.page(Router.tab), transitionSpec = { (fadeIn() + scaleIn(initialScale = 0.985f)) togetherWith fadeOut() }, label = "page") { (tab, page) ->
+            Show(page, tab, room)
+        }
+        val slide by animateDpAsState(if (isHidden || Playing.isOpen) dock + 24.dp else 0.dp, label = "dock")
+        Dock(Modifier.align(Alignment.BottomCenter).padding(start = 16.dp, end = 16.dp, bottom = 12.dp + floor).offset(y = slide)) { tab ->
+            Router.open(tab) { page -> scope.launch { page.scroll.animateScrollToItem(0) } }
+        }
+        PlayerLayer(below)
+    }
+    Updates.offer?.let { offer ->
+        // Never over a video: it waits until that is closed.
+        if (Playing.isOpen) return@let
+        val context = androidx.compose.ui.platform.LocalContext.current
+        AlertDialog(
+            { Updates.wasShown() },
+            confirmButton = {
+                TextButton({
+                    Updates.wasShown()
+                    context.browse(Updates.PAGE)
+                }) { Text(said("Open GitHub")) }
+            },
+            dismissButton = { TextButton({ Updates.wasShown() }) { Text(said("Later")) } },
+            title = { Text(said("RustTube %@ is here", offer.version)) },
+            text = {
+                Column {
+                    Text(offer.news)
+                    TextButton({
+                        Settings.tellsUpdates = false
+                        Updates.wasShown()
+                    }) { Text(said("Don't tell me about updates")) }
+                }
+            },
+        )
+    }
+}
+
+private class DockTab(val tab: Router.Tab, val name: String, val icon: ImageVector, val chosen: ImageVector)
+
+private val dockTabs = listOf(
+    DockTab(Router.Tab.HOME, "Home", Icons.Outlined.Home, Icons.Rounded.Home),
+    DockTab(Router.Tab.SEARCH, "Search", Icons.Rounded.Search, Icons.Rounded.Search),
+    DockTab(Router.Tab.SUBSCRIPTIONS, "Subscriptions", Icons.Outlined.Subscriptions, Icons.Rounded.Subscriptions),
+    DockTab(Router.Tab.YOU, "You", Icons.Outlined.AccountCircle, Icons.Rounded.AccountCircle),
+)
+
+@Composable
+private fun Dock(modifier: Modifier, open: (Router.Tab) -> Unit) = Row(
+    modifier.widthIn(max = 420.dp).height(64.dp).shadow(12.dp, RoundedCornerShape(32.dp)).background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(32.dp)).padding(6.dp),
+    horizontalArrangement = Arrangement.SpaceBetween,
+) {
+    for (one in dockTabs) {
+        val isOn = Router.tab == one.tab
+        val back by animateColorAsState(if (isOn) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent, label = "tab")
+        val front = if (isOn) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+        Column(
+            Modifier.weight(1f).fillMaxHeight().clip(CircleShape).background(back)
+                .semantics {
+                    contentDescription = said(one.name)
+                    selected = isOn
+                }
+                .clickable(remember { MutableInteractionSource() }, indication = null, role = Role.Tab) { open(one.tab) },
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+        ) {
+            Icon(if (isOn) one.chosen else one.icon, null, tint = front)
+            AnimatedVisibility(isOn) { Text(said(one.name), color = front, maxLines = 1, style = MaterialTheme.typography.labelSmall) }
+        }
+    }
+}

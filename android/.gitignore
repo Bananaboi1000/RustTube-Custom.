@@ -1,0 +1,9 @@
+build/
+.gradle/
+.kotlin/
+local.properties
+app/src/main/jniLibs/
+core/target/
+*.jks
+*.keystore
+app/src/main/assets/source.txt
