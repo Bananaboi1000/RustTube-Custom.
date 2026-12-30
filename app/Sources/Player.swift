@@ -784,18 +784,15 @@ final class PlayerModel: NSObject {
     /// Plays on from the same second, with new addresses or in another way.
     private func goOn(after error: Error?) {
         if seconds > 0, !isLive { startAt = seconds }
-        // Without the internet no other way helps, and the good one must not be used up.
-        if renewing == nil, Problem.isOffline(error) {
-            isWaiting = false
-            problem = Problem.offline.localizedDescription
-            letGo()
-            return
-        }
+        // Without the internet no other way helps, and the good one must not be used up. Often
+        // it is back a moment later.
+        let isOffline = Problem.isOffline(error)
+        if isOffline { renew() }
         guard let renewing, let id = item?.id else { return tryNextWay() }
         self.renewing = nil
         renewals = abs(seconds - renewedAt) > 3 ? 1 : renewals + 1
         renewedAt = seconds
-        guard renewals <= 3 else { return tryNextWay() }
+        guard renewals <= 3 else { return isOffline ? sayOffline() : tryNextWay() }
         isWaiting = true
         let time = UIApplication.shared.beginBackgroundTask()
         Task {
@@ -804,8 +801,14 @@ final class PlayerModel: NSObject {
             guard item?.id == id else { return }
             // Someone jumped in the video that broke off.
             if startAt == nil, seconds > 0, !isLive { (startAt, isExact) = (seconds, true) }
-            if let fresh { play(fresh) } else { tryNextWay() }
+            if let fresh { play(fresh) } else if isOffline { sayOffline() } else { tryNextWay() }
         }
+    }
+
+    private func sayOffline() {
+        isWaiting = false
+        problem = Problem.offline.localizedDescription
+        letGo()
     }
 
     /// Only names, no values: what is special about a video that breaks off.
