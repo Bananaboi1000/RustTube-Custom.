@@ -18,12 +18,12 @@
       "screenshotURLs": [],
       "versions": [
         {
-          "version": "0.3.4",
-          "buildVersion": "8",
-          "date": "2026-12-30T00:15:20Z",
-          "localizedDescription": "SponsorBlock is built in, turn it on under You > Watching. Your channels with their pictures, playlists, Watch later and liked videos. Comments stay below the video. Black theme, new app icons, French and Chinese, better on iPads, and many bugs fixed. The tweak is no longer needed.",
+          "version": "0.3.5",
+          "buildVersion": "9",
+          "date": "2026-12-30T02:32:31Z",
+          "localizedDescription": "- Suggestions are back while you type a search\n- Goes on by itself after a call or an alarm\n- The next video also starts when the phone is locked\n- Autoplay no longer jumps back and forth between two videos\n- Tall videos and Shorts are as sharp as the quality you chose\n- \"Try again\" and Play work after the internet was gone, also for Shorts and the page below a video\n- A live video can run all night, and goes on live after a pause\n- SponsorBlock: a part at the very start can be brought back\n- And more",
           "downloadURL": "https://github.com/TrapNewz/RustTube-Mobile/releases/download/feather/RustTube.ipa",
-          "size": 3032135,
+          "size": 3052484,
           "minOSVersion": "18.0"
         }
       ],
@@ -31,11 +31,11 @@
         "entitlements": [],
         "privacy": {}
       },
-      "version": "0.3.4",
-      "versionDate": "2026-12-30T00:15:20Z",
-      "versionDescription": "SponsorBlock is built in, turn it on under You > Watching. Your channels with their pictures, playlists, Watch later and liked videos. Comments stay below the video. Black theme, new app icons, French and Chinese, better on iPads, and many bugs fixed. The tweak is no longer needed.",
+      "version": "0.3.5",
+      "versionDate": "2026-12-30T02:32:31Z",
+      "versionDescription": "- Suggestions are back while you type a search\n- Goes on by itself after a call or an alarm\n- The next video also starts when the phone is locked\n- Autoplay no longer jumps back and forth between two videos\n- Tall videos and Shorts are as sharp as the quality you chose\n- \"Try again\" and Play work after the internet was gone, also for Shorts and the page below a video\n- A live video can run all night, and goes on live after a pause\n- SponsorBlock: a part at the very start can be brought back\n- And more",
       "downloadURL": "https://github.com/TrapNewz/RustTube-Mobile/releases/download/feather/RustTube.ipa",
-      "size": 3032135
+      "size": 3052484
     }
   ],
   "news": []
