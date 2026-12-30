@@ -3,8 +3,7 @@
 
 tools/feather.py <RustTube.ipa> <folder> [<what is new>]
 
-The Publish button does this by itself and puts the file into this repository. People who
-added RustTube before 0.3.5 have the one in RustTube-Extra, so that gets the same file.
+The Publish button does this by itself and puts the file into this repository.
 Without words of its own it takes the first lines about this version from NEWS.md.
 """
 import json
