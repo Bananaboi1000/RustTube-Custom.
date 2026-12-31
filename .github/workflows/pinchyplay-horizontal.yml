@@ -1,0 +1,64 @@
+name: Build PinchyPlay 0.3.9 Horizontal IPA
+on:
+  push:
+    branches: [pinchyplay-horizontal]
+    paths:
+      - 'custom/duo-horizontal-bars.py'
+      - '.github/workflows/pinchyplay-horizontal.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    env:
+      IPHONEOS_DEPLOYMENT_TARGET: "18.0"
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Check out PinchyPlay 0.3.9
+        uses: actions/checkout@v5
+        with:
+          repository: TrapNewz/PinchyPlay
+          ref: 9eaebdc7a0766542fe9fb67705da765b2ee5b837
+          path: upstream
+          persist-credentials: false
+      - name: Select current Xcode 27
+        run: |
+          set -euo pipefail
+          newest=$(find /Applications -maxdepth 1 -name 'Xcode_27*.app' | grep -viE 'beta|candidate' | sort -V | tail -1)
+          if [ -n "$newest" ]; then sudo xcode-select -s "$newest/Contents/Developer"; fi
+          xcodebuild -version
+          sdk=$(xcrun --sdk iphoneos --show-sdk-version)
+          python3 -c 'import sys; assert tuple(map(int, sys.argv[1].split(".")[:2])) >= (27, 1), "iOS 27.1 SDK or newer is required"' "$sdk"
+      - name: Apply horizontal bars
+        run: python3 custom/duo-horizontal-bars.py upstream
+      - name: Compile Rust core
+        working-directory: upstream
+        run: |
+          rustup target add aarch64-apple-ios
+          cargo build --release --target aarch64-apple-ios
+      - name: Generate project
+        working-directory: upstream
+        run: |
+          command -v xcodegen >/dev/null || brew install xcodegen
+          xcodegen
+      - name: Build unsigned IPA
+        working-directory: upstream
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          xcodebuild -project RustTube.xcodeproj -scheme RustTube -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath build/phone CODE_SIGNING_ALLOWED=NO build | tee build/phone.log
+          mkdir -p build/ipa/Payload
+          cp -R build/phone/Build/Products/Release-iphoneos/RustTube.app build/ipa/Payload/
+          (cd build/ipa && zip -qry ../PinchyPlay-0.3.9-Horizontal.ipa Payload)
+          unzip -tq build/PinchyPlay-0.3.9-Horizontal.ipa
+      - uses: actions/upload-artifact@v7
+        with:
+          path: upstream/build/PinchyPlay-0.3.9-Horizontal.ipa
+          archive: false
+          if-no-files-found: error
